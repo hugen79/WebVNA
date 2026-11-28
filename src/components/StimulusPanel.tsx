@@ -5,7 +5,7 @@ import { MIN_HZ } from "../lib/protocol";
 import { fmtHz } from "../lib/units";
 import { useT } from "../i18n";
 
-export const BANDS: [string, number, number][] = [
+const BANDS: [string, number, number][] = [
   ["160 m", 1.8e6, 2.0e6], ["80 m", 3.5e6, 4.0e6], ["60 m", 5.3e6, 5.4e6], ["40 m", 7.0e6, 7.3e6], ["30 m", 10.1e6, 10.15e6],
   ["20 m", 14.0e6, 14.35e6], ["17 m", 18.068e6, 18.168e6], ["15 m", 21.0e6, 21.45e6], ["12 m", 24.89e6, 24.99e6], ["10 m", 28.0e6, 29.7e6],
   ["6 m", 50e6, 54e6], ["4 m", 70e6, 70.5e6], ["2 m", 144e6, 148e6], ["1.25 m", 222e6, 225e6], ["70 cm", 420e6, 450e6],

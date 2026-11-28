@@ -9,7 +9,7 @@ import { parseTouchstone, writeCsv, writeTouchstone } from "./touchstone";
 import { cableAnalysis, crystalAnalysis, filterAnalysis, lcMatch, resonances, search, swrBandwidth } from "./analysis";
 import { DEFAULT_TDR, fft, timeDomain } from "./tdr";
 import { parseHz, si } from "./units";
-import { stepScale } from "../components/ScaleTools";
+import { stepScale } from "../scale";
 
 const S = 300e6, E = 600e6, N = 301;
 

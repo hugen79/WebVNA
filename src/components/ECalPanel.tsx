@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useStore, set, get } from "../store";
 import { connectLibreCal, disconnectLibreCal, isLibreCalConnected, libreCalSerial, listLibreCalCoefficients, libreCalCalibrate, startContinuous } from "../controller";
 import { useT } from "../i18n";
@@ -16,12 +16,15 @@ export function ECalPanel() {
   const [done, setDone] = useState(false);
   const [port1, setPort1] = useState(1);
   const [port2, setPort2] = useState(2);
-  const prevContinuous = useRef(false);
+  const [prevContinuous, setPrevContinuous] = useState(() => get().continuous);
 
-  // Reset the "done" flag and remember the sweep state each time the dialog is opened.
-  useEffect(() => {
-    if (open) { setDone(false); setError(null); prevContinuous.current = get().continuous; }
-  }, [open]);
+  // Reset the "done" flag and remember the sweep state each time the dialog is opened
+  // (React's "adjust state during render" pattern instead of an effect).
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) { setDone(false); setError(null); setPrevContinuous(get().continuous); }
+  }
 
   if (!open) return null;
 
@@ -59,7 +62,7 @@ export function ECalPanel() {
   const close = () => {
     set({ ecalOpen: false });
     // After a completed calibration always sweep; otherwise restore the state from when the dialog opened.
-    if (done || prevContinuous.current) void startContinuous();
+    if (done || prevContinuous) void startContinuous();
   };
   const disconnect = async () => { await disconnectLibreCal(); setConnected(false); setSets([]); setSetName(""); };
 

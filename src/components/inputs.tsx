@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { fmtHz, parseHz, parseSI, si } from "../lib/units";
 import { useStore, set } from "../store";
 import { useT, LANGS, detectBrowserLang, ensureLang, type Lang } from "../i18n";
@@ -8,7 +8,9 @@ export function FreqInput({ value, onChange, min, max, ariaLabel }: { value: num
   const t = useT();
   const [text, setText] = useState(fmtHz(value));
   const [bad, setBad] = useState(false);
-  useEffect(() => { setText(fmtHz(value)); setBad(false); }, [value]);
+  const [shownFor, setShownFor] = useState(value);
+  // Re-sync when the value changes from outside (React's "adjust state during render" pattern).
+  if (value !== shownFor) { setShownFor(value); setText(fmtHz(value)); setBad(false); }
   const commit = () => {
     const v = parseHz(text);
     if (v == null || (min != null && v < min) || (max != null && v > max)) { setBad(true); return; }
@@ -27,8 +29,8 @@ export function SIInput({ value, onChange, unit = "", ariaLabel, digits = 4 }: {
   const show = (v: number) => (unit ? si(v, unit, digits) : String(+v.toPrecision(digits + 2)));
   const [text, setText] = useState(show(value));
   const [bad, setBad] = useState(false);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { setText(show(value)); setBad(false); }, [value, unit]);
+  const [shownFor, setShownFor] = useState<[number, string]>([value, unit]);
+  if (value !== shownFor[0] || unit !== shownFor[1]) { setShownFor([value, unit]); setText(show(value)); setBad(false); }
   const commit = () => {
     const v = parseSI(text);
     if (v == null || !isFinite(v)) { setBad(true); return; }
@@ -44,7 +46,8 @@ export function SIInput({ value, onChange, unit = "", ariaLabel, digits = 4 }: {
 export function Num({ value, onChange, min, max, step, ariaLabel }: { value: number; onChange: (v: number) => void; min?: number; max?: number; step?: number; ariaLabel?: string }) {
   const t = useT();
   const [text, setText] = useState(String(value));
-  useEffect(() => setText(String(value)), [value]);
+  const [shownFor, setShownFor] = useState(value);
+  if (value !== shownFor) { setShownFor(value); setText(String(value)); }
   const commit = () => {
     let v = parseFloat(text);
     if (!isFinite(v)) { setText(String(value)); return; }

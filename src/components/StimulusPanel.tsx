@@ -42,7 +42,7 @@ export function StimulusPanel() {
         <p className="hint">{t("Type values like 435M, 1.2G or 500k. Step {0}. Range {1} – {2}.", fmtHz(step), fmtHz(MIN_HZ), fmtHz(maxHz))}</p>
         <div className="row">
           <button className="small" onClick={() => setRange(center - span, center + span)}>{t("Zoom out ×2")}</button>
-          <button className="small" onClick={() => setRange(center - span / 4, center + span / 4)}>{t("Zoom in ×2")}</button>
+          <button className="small" onClick={() => setRange(center - span / 4, center + span / 4)}>{t("Zoom in /2")}</button>
           <button className="small" onClick={() => setRange(s.start - span / 4, s.stop - span / 4)}>◀</button>
           <button className="small" onClick={() => setRange(s.start + span / 4, s.stop + span / 4)}>▶</button>
         </div>

@@ -464,7 +464,7 @@ export const ZH: Record<string, string> = {
   "Diagnostics": "诊断",
   "Type values like 435M, 1.2G or 500k. Step {0}. Range {1} – {2}.": "输入形如 435M、1.2G 或 500k 的值。步进 {0}。范围 {1} – {2}。",
   "Zoom out ×2": "缩小 ×2",
-  "Zoom in ×2": "放大 ×2",
+  "Zoom in /2": "放大 /2",
   "Custom…": "自定义…",
   "Linear": "线性",
   "Logarithmic": "对数",

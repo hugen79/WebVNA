@@ -464,7 +464,7 @@ export const FR: Record<string, string> = {
   "Diagnostics": "Diagnostic",
   "Type values like 435M, 1.2G or 500k. Step {0}. Range {1} – {2}.": "Saisissez des valeurs comme 435M, 1.2G ou 500k. Pas {0}. Plage {1} – {2}.",
   "Zoom out ×2": "Dézoomer ×2",
-  "Zoom in ×2": "Zoomer ×2",
+  "Zoom in /2": "Zoomer /2",
   "Custom…": "Personnalisé…",
   "Linear": "Linéaire",
   "Logarithmic": "Logarithmique",

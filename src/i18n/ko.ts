@@ -464,7 +464,7 @@ export const KO: Record<string, string> = {
   "Diagnostics": "진단",
   "Type values like 435M, 1.2G or 500k. Step {0}. Range {1} – {2}.": "435M, 1.2G, 500k 같은 값을 입력하세요. 스텝 {0}. 범위 {1} – {2}.",
   "Zoom out ×2": "축소 ×2",
-  "Zoom in ×2": "확대 ×2",
+  "Zoom in /2": "확대 /2",
   "Custom…": "사용자 정의…",
   "Linear": "선형",
   "Logarithmic": "로그",

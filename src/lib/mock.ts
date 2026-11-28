@@ -104,8 +104,11 @@ export class MockLink extends LinkBase {
     const ph = -2 * Math.PI * f * 1.2e-9;
     const { s11: G, s21: S } = dutS(this.dut, f, this.file);
     const deviceCal = this.reg[REG.DATA_MODE] === DATA_MODE.DEVICE_CAL;
+    // A file DUT is a measurement that was already taken, so it is replayed as-is; running it through
+    // the fixture error model again would show a curve that does not match the imported file.
+    const raw = deviceCal || this.dut === "file";
     let m: Complex, s21: Complex;
-    if (deviceCal) { m = G; s21 = S; }
+    if (raw) { m = G; s21 = S; }
     else {
       const e00 = C.polar(0.06, ph * 0.3 + 1), e11 = C.polar(0.08, ph * 0.5), T = C.polar(0.85, ph);
       m = C.add(e00, C.div(C.mul(T, G), C.sub([1, 0], C.mul(e11, G))));

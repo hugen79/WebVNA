@@ -268,3 +268,15 @@ describe("simulator DUT", () => {
     expect(dutS("thru", 100e6).s21).toEqual([1, 0]);
   });
 });
+
+describe("file DUT through the driver", () => {
+  it("replays an imported sweep without the fixture error model", async () => {
+    const { link, vna } = await setup();
+    const g: Complex = [0.5, 0];
+    link.file = { name: "dut.s1p", f: [S, E], s11: [g, g], s21: [[0, 0], [0, 0]] };
+    link.dut = "file";
+    const data = await vna.sweep(S, E, N);
+    const err = Math.max(...data.map((p) => C.abs(C.sub(p.s11, g))));
+    expect(err).toBeLessThan(0.01);
+  });
+});

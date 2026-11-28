@@ -512,4 +512,6 @@ export const DE: Record<string, string> = {
   "RETURN LOSS": "RÜCKFLUSSDÄMPFUNG",
   "MISMATCH LOSS": "FEHLANPASSUNGSVERLUST",
   "GAIN": "VERSTÄRKUNG",
+  "Imported file": "Importierte Datei",
+  "Import .s1p / .s2p…": ".s1p / .s2p importieren…",
 };

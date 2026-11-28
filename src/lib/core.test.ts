@@ -246,3 +246,25 @@ describe("files and units", () => {
     expect(si(1.5e-9, "H")).toBe("1.500 nH");
   });
 });
+
+describe("simulator DUT", () => {
+  it("replays an imported .s1p/.s2p sweep, interpolating between points", () => {
+    const file = {
+      name: "dut.s2p",
+      f: [100e6, 200e6],
+      s11: [[0, 0], [1, 0]] as Complex[],
+      s21: [[0.5, 0], [0.5, 0]] as Complex[],
+    };
+    expect(dutS("file", 150e6, file).s11[0]).toBeCloseTo(0.5, 9);
+    expect(dutS("file", 150e6, file).s11[1]).toBeCloseTo(0, 9);
+    expect(dutS("file", 150e6, file).s21[0]).toBeCloseTo(0.5, 9);
+    expect(dutS("file", 50e6, file).s11[0]).toBe(0); // clamped below the file's range
+    expect(dutS("file", 300e6, file).s11[0]).toBe(1); // clamped above
+    expect(dutS("file", 150e6, null).s11).toEqual([0, 0]);
+  });
+
+  it("keeps the built-in DUTs unchanged", () => {
+    expect(dutS("open", 100e6).s11).toEqual([1, 0]);
+    expect(dutS("thru", 100e6).s21).toEqual([1, 0]);
+  });
+});

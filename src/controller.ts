@@ -191,6 +191,7 @@ export async function connectSimulator() {
   await disconnect();
   const m = new MockLink();
   m.dut = get().simDut;
+  m.file = get().simFile;
   await attach(m);
 }
 
@@ -227,6 +228,13 @@ export async function flashFirmware(file: File) {
 export function setSimDut(d: MockLink["dut"]) {
   set({ simDut: d });
   if (link instanceof MockLink) link.dut = d;
+}
+
+/** Use an imported .s1p/.s2p as the simulated DUT; clearing it falls back to the antenna. */
+export function setSimFile(file: MockLink["file"]) {
+  const dut: MockLink["dut"] = file ? "file" : get().simDut === "file" ? "antenna" : get().simDut;
+  set({ simFile: file, simDut: dut });
+  if (link instanceof MockLink) { link.file = file; link.dut = dut; }
 }
 
 /* ------------------------------------------------------------------ device settings */

@@ -1,15 +1,34 @@
-import { useStore, set } from "../store";
+import { useRef } from "react";
+import { useStore, set, log } from "../store";
 import { Check, Section, Select } from "./inputs";
-import { setIfAverage, setPower, setNanoPower, setNanoIfbw, nanoIfbwChoices, setChannelsMode, readVbat, syncClock, screenshot, setSimDut, isSimulator, isNanoVNA, getStats, download, reconnectKnown, hasWebSerial } from "../controller";
+import { setIfAverage, setPower, setNanoPower, setNanoIfbw, nanoIfbwChoices, setChannelsMode, readVbat, syncClock, screenshot, setSimDut, setSimFile, isSimulator, isNanoVNA, getStats, download, reconnectKnown, hasWebSerial } from "../controller";
 import { DUTS } from "../lib/mock";
+import { parseTouchstone } from "../lib/touchstone";
 import { si } from "../lib/units";
-import { useT } from "../i18n";
+import { useT, tr } from "../i18n";
 
 export function DevicePanel() {
   const s = useStore();
   const t = useT();
   const connected = s.status === "connected";
   const stats = getStats();
+  const simFileInput = useRef<HTMLInputElement>(null);
+
+  /** Import an .s1p/.s2p as the simulated DUT. Points are capped so the settings still fit in localStorage. */
+  const loadSimFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const parsed = parseTouchstone(await file.text(), file.name);
+      const pts = [...parsed.data].sort((a, b) => a.f - b.f);
+      const step = Math.max(1, Math.ceil(pts.length / 4000));
+      const keep = pts.filter((_, i) => i % step === 0 || i === pts.length - 1);
+      setSimFile({ name: file.name, f: keep.map((p) => p.f), s11: keep.map((p) => p.s11), s21: keep.map((p) => p.s21) });
+    } catch (err) {
+      log(tr("Import {0}: {1}", file.name, err instanceof Error ? err.message : String(err)), "error");
+    }
+  };
   // IF bandwidth options exactly as the device's own GUI offers them.
   const ifbw = isNanoVNA() ? nanoIfbwChoices() : [];
   const ifbwValue = ifbw.length ? (ifbw.some((c) => c.hz === s.nanoIfbw) ? s.nanoIfbw : ifbw[0].hz) : s.nanoIfbw;
@@ -98,7 +117,14 @@ export function DevicePanel() {
         <Section title="Simulator">
           <div className="row">
             <label>{t("Device under test")}</label>
-            <Select value={s.simDut} ariaLabel="Simulated DUT" options={DUTS.map((d) => [d, t(d)] as [typeof d, string])} onChange={(v) => setSimDut(v)} />
+            <Select value={s.simDut} ariaLabel="Simulated DUT"
+              options={DUTS.map((d) => [d, t(d === "file" ? "Imported file" : d)] as [typeof d, string])}
+              onChange={(v) => setSimDut(v)} />
+          </div>
+          <div className="row">
+            <button className="small" onClick={() => simFileInput.current?.click()}>{t("Import .s1p / .s2p…")}</button>
+            {s.simFile && <span className="hint" style={{ margin: 0 }}>{s.simFile.name}</span>}
+            <input ref={simFileInput} type="file" accept=".s1p,.s2p,.txt" style={{ display: "none" }} onChange={(e) => void loadSimFile(e)} />
           </div>
           <p className="hint">{t("antenna: 435 MHz dipole · filter: 145 MHz band-pass (S21) · crystal: 10 MHz series (S21) · cable: 3 m open RG-58 · rlc: series RLC.")}</p>
         </Section>

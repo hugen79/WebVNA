@@ -512,4 +512,6 @@ export const ZH: Record<string, string> = {
   "RETURN LOSS": "回波损耗",
   "MISMATCH LOSS": "失配损耗",
   "GAIN": "增益",
+  "Imported file": "导入的文件",
+  "Import .s1p / .s2p…": "导入 .s1p / .s2p…",
 };

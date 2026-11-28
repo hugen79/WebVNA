@@ -512,4 +512,6 @@ export const JA: Record<string, string> = {
   "RETURN LOSS": "リターンロス",
   "MISMATCH LOSS": "ミスマッチ損失",
   "GAIN": "ゲイン",
+  "Imported file": "読み込んだファイル",
+  "Import .s1p / .s2p…": ".s1p / .s2p を読み込む…",
 };

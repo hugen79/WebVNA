@@ -512,4 +512,6 @@ export const RU: Record<string, string> = {
   "RETURN LOSS": "ОБРАТНЫЕ ПОТЕРИ",
   "MISMATCH LOSS": "ПОТЕРИ РАССОГЛАСОВАНИЯ",
   "GAIN": "УСИЛЕНИЕ",
+  "Imported file": "Импортированный файл",
+  "Import .s1p / .s2p…": "Импорт .s1p / .s2p…",
 };

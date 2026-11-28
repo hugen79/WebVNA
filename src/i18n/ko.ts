@@ -512,4 +512,6 @@ export const KO: Record<string, string> = {
   "RETURN LOSS": "반사 손실",
   "MISMATCH LOSS": "부정합 손실",
   "GAIN": "이득",
+  "Imported file": "가져온 파일",
+  "Import .s1p / .s2p…": ".s1p / .s2p 가져오기…",
 };

@@ -512,4 +512,6 @@ export const UK: Record<string, string> = {
   "RETURN LOSS": "ЗАТУХАННЯ ВІДБИТТЯ",
   "MISMATCH LOSS": "ВТРАТИ НЕУЗГОДЖЕННЯ",
   "GAIN": "ПІДСИЛЕННЯ",
+  "Imported file": "Імпортований файл",
+  "Import .s1p / .s2p…": "Імпорт .s1p / .s2p…",
 };

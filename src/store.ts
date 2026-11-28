@@ -7,7 +7,7 @@ import type { Channel, FormatId } from "./lib/formats";
 import { FORMAT_BY_ID } from "./lib/formats";
 import type { SearchMode } from "./lib/analysis";
 import { DEFAULT_TDR, type TdrSettings } from "./lib/tdr";
-import type { Dut } from "./lib/mock";
+import type { Dut, SimFile } from "./lib/mock";
 import type { Complex } from "./lib/complex";
 import type { SmithReadout } from "./display";
 import type { Lang } from "./i18n";
@@ -99,6 +99,8 @@ export interface State {
   serial: string;
   vbat: number | null;
   simDut: Dut;
+  /** Imported .s1p/.s2p used when simDut is "file". */
+  simFile: SimFile | null;
   // stimulus
   start: number;
   stop: number;
@@ -180,7 +182,7 @@ const defaultMarkers = (): Marker[] =>
 
 export const initialState: State = {
   lang: "en", langAuto: true,
-  status: "disconnected", linkKind: "", offerUsb: false, bootloader: false, flashing: false, flashProgress: 0, dfuOpen: false, aboutOpen: false, ecalOpen: false, info: null, serial: "", vbat: null, simDut: "antenna",
+  status: "disconnected", linkKind: "", offerUsb: false, bootloader: false, flashing: false, flashProgress: 0, dfuOpen: false, aboutOpen: false, ecalOpen: false, info: null, serial: "", vbat: null, simDut: "antenna", simFile: null,
   start: 10e6, stop: 900e6, points: 201, sweepMode: "linear", cwFreq: 435e6, swAverage: 1, ifAverage: 1, nanoIfbw: 1000, powerHf: 3, powerLf: 1, power: 255, channelsMode: 0, deviceCal: false,
   running: false, continuous: false, progress: 0, sweepCount: 0, lastSweepMs: 0, raw: [], data: [], frozen: false,
   calWork: { freqs: null, meas: {}, thru11: null }, cal: null, terms: null, calEnabled: true, kit: IDEAL_KIT, enhancedResponse: false, correction: NO_CORRECTION,
@@ -193,7 +195,7 @@ export const initialState: State = {
 /** Keys persisted to localStorage (user settings, not data). */
 const PERSIST: (keyof State)[] = [
   "start", "stop", "points", "sweepMode", "cwFreq", "swAverage", "ifAverage", "nanoIfbw", "powerHf", "powerLf", "power", "channelsMode", "deviceCal",
-  "kit", "enhancedResponse", "correction", "traces", "activeTrace", "markers", "activeMarker", "deltaRef", "tdr", "smithAdmittance", "smithReadout", "charts", "layout2", "layout3", "showLog", "measure", "measureVf", "simDut", "commsMonitor",
+  "kit", "enhancedResponse", "correction", "traces", "activeTrace", "markers", "activeMarker", "deltaRef", "tdr", "smithAdmittance", "smithReadout", "charts", "layout2", "layout3", "showLog", "measure", "measureVf", "simDut", "simFile", "commsMonitor",
   "calEnabled", "autoSaveName", "lang", "langAuto", "limit",
 ];
 const STORAGE_KEY = "webvna.settings.v1";
@@ -262,6 +264,19 @@ function loadPersisted(): Partial<State> {
       else (out as Record<string, unknown>)[k] = o[k];
     }
   }
+  // The simulator's imported DUT: keep it only when the stored shape is usable, and never leave the
+  // "file" DUT selected without data.
+  if (out.simFile != null) {
+    const f = out.simFile as Partial<SimFile>;
+    const usable = !!f && typeof f.name === "string"
+      && Array.isArray(f.f) && Array.isArray(f.s11) && Array.isArray(f.s21)
+      && f.f.length > 1 && f.s11.length === f.f.length && f.s21.length === f.f.length
+      && f.f.every((n) => typeof n === "number" && isFinite(n))
+      && f.s11.every((p) => Array.isArray(p) && p.length === 2)
+      && f.s21.every((p) => Array.isArray(p) && p.length === 2);
+    if (!usable) delete out.simFile;
+  }
+  if (out.simDut === "file" && !out.simFile) out.simDut = "antenna";
   return out;
 }
 

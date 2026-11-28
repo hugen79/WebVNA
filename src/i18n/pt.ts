@@ -512,4 +512,6 @@ export const PT: Record<string, string> = {
   "RETURN LOSS": "PERDA DE RETORNO",
   "MISMATCH LOSS": "PERDA POR DESCASAMENTO",
   "GAIN": "GANHO",
+  "Imported file": "Arquivo importado",
+  "Import .s1p / .s2p…": "Importar .s1p / .s2p…",
 };

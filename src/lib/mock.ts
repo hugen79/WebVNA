@@ -3,16 +3,39 @@ import { C, type Complex } from "./complex";
 import { DATA_MODE, OP, REG, fifoChecksum } from "./protocol";
 import { LinkBase } from "./links";
 
-export type Dut = "antenna" | "open" | "short" | "load" | "thru" | "isolation" | "filter" | "crystal" | "cable" | "rlc";
-export const DUTS: Dut[] = ["antenna", "filter", "crystal", "cable", "rlc", "open", "short", "load", "thru", "isolation"];
+export type Dut = "antenna" | "open" | "short" | "load" | "thru" | "isolation" | "filter" | "crystal" | "cable" | "rlc" | "file";
+export const DUTS: Dut[] = ["antenna", "filter", "crystal", "cable", "rlc", "open", "short", "load", "thru", "isolation", "file"];
+
+/** A DUT described by an imported .s1p/.s2p sweep: frequencies ascending, one entry per point. */
+export interface SimFile { name: string; f: number[]; s11: Complex[]; s21: Complex[] }
+
+/** Linear interpolation of a complex trace at `f`, clamped outside the file's range. */
+function interp(freqs: number[], values: Complex[], f: number): Complex {
+  const n = freqs.length;
+  if (!n) return [0, 0];
+  if (f <= freqs[0]) return values[0];
+  if (f >= freqs[n - 1]) return values[n - 1];
+  let lo = 0, hi = n - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (freqs[mid] <= f) lo = mid; else hi = mid; }
+  const span = freqs[hi] - freqs[lo] || 1;
+  const t = (f - freqs[lo]) / span;
+  return [
+    values[lo][0] + (values[hi][0] - values[lo][0]) * t,
+    values[lo][1] + (values[hi][1] - values[lo][1]) * t,
+  ];
+}
 
 const Z0 = 50;
 const gammaOf = (z: Complex): Complex => C.div(C.sub(z, [Z0, 0]), C.add(z, [Z0, 0]));
 
-/** True S11/S21 of the simulated device under test. */
-export function dutS(dut: Dut, f: number): { s11: Complex; s21: Complex } {
+/** True S11/S21 of the simulated device under test. `file` replays an imported .s1p/.s2p sweep. */
+export function dutS(dut: Dut, f: number, file?: SimFile | null): { s11: Complex; s21: Complex } {
   const w = 2 * Math.PI * f;
   switch (dut) {
+    case "file": {
+      if (!file || !file.f.length) return { s11: [0, 0], s21: [0, 0] };
+      return { s11: interp(file.f, file.s11, f), s21: interp(file.f, file.s21, f) };
+    }
     case "open": return { s11: [1, 0], s21: [0, 0] };
     case "short": return { s11: [-1, 0], s21: [0, 0] };
     case "load": case "isolation": return { s11: [0, 0], s21: [0, 0] };
@@ -55,6 +78,8 @@ export class MockLink extends LinkBase {
   kind = "Simulator";
   reg = new Uint8Array(256);
   dut: Dut = "antenna";
+  /** Data for the "file" DUT, set by the controller from the imported .s1p/.s2p. */
+  file: SimFile | null = null;
   noise = 30;
   private inbox: number[] = [];
   private idx = 0;
@@ -77,7 +102,7 @@ export class MockLink extends LinkBase {
   private sample(i: number): Uint8Array {
     const f = this.u(REG.SWEEP_START, 8) + i * this.u(REG.SWEEP_STEP, 8);
     const ph = -2 * Math.PI * f * 1.2e-9;
-    const { s11: G, s21: S } = dutS(this.dut, f);
+    const { s11: G, s21: S } = dutS(this.dut, f, this.file);
     const deviceCal = this.reg[REG.DATA_MODE] === DATA_MODE.DEVICE_CAL;
     let m: Complex, s21: Complex;
     if (deviceCal) { m = G; s21 = S; }

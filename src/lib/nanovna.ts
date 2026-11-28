@@ -118,7 +118,9 @@ export class NanoVNA {
       } catch { /* older firmware has no bandwidth command */ }
       this.info = {
         variant: 0, protocol: 0, hardware: 0, fwMajor, fwMinor, model,
-        maxPoints: model === "NanoVNA-H4" ? 401 : 101, minHz: MIN_HZ, maxHz: 2e9,
+        // The H4 is rated to 1.5 GHz and usually still sweeps to 2 GHz, so allow hand entry up to 2 GHz
+        // but keep the "Full range" preset at the rated 1.5 GHz.
+        maxPoints: model === "NanoVNA-H4" ? 401 : 101, minHz: MIN_HZ, maxHz: 2e9, sweepMaxHz: 1.5e9,
       };
       return this.info;
     });

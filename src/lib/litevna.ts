@@ -61,7 +61,11 @@ export class LiteVNA {
       const fwMajor = await this.read1(REG.FW_MAJOR);
       const fwMinor = await this.read1(REG.FW_MINOR);
       const id = identify({ variant, hardware, fwMajor });
-      this.info = { variant, protocol, hardware, fwMajor, fwMinor, model: id.model, maxPoints: id.maxPoints, minHz: MIN_HZ, maxHz: id.maxHz };
+      this.info = {
+        variant, protocol, hardware, fwMajor, fwMinor, model: id.model, maxPoints: id.maxPoints, minHz: MIN_HZ, maxHz: id.maxHz,
+        // LiteVNA sweeps on harmonics above 6.3 GHz, so manual entry goes higher than the rated width.
+        sweepMaxHz: Math.min(6.3e9, id.maxHz),
+      };
       return this.info;
     });
   }

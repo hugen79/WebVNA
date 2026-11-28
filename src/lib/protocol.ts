@@ -70,7 +70,11 @@ export interface DeviceInfo {
   model: string;
   maxPoints: number;
   minHz: number;
+  /** Highest frequency the user may enter by hand. Above the rated band the device may still
+   *  work — a LiteVNA sweeps on harmonics above 6.3 GHz, a nanoVNA tolerates 1.5–2 GHz. */
   maxHz: number;
+  /** End of the rated sweep width, used by the "Full range" preset (6.3 GHz LiteVNA, 1.5 GHz nanoVNA). */
+  sweepMaxHz: number;
 }
 
 export function identify(info: Pick<DeviceInfo, "variant" | "hardware" | "fwMajor">): { model: string; maxPoints: number; maxHz: number } {

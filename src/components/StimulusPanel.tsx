@@ -20,6 +20,9 @@ export function StimulusPanel() {
   const s = useStore();
   const t = useT();
   const maxHz = s.info?.maxHz ?? 6.3e9;
+  // Rated sweep width: the "Full range" preset stops here even when hand entry goes further
+  // (LiteVNA harmonics above 6.3 GHz, a nanoVNA that tolerates 2 GHz).
+  const sweepMaxHz = s.info?.sweepMaxHz ?? 6.3e9;
   const maxPts = s.info?.maxPoints || 65535;
   const apply = (patch: Partial<typeof s>) => { set(patch); restartIfRunning(); };
   const center = (s.start + s.stop) / 2, span = s.stop - s.start;
@@ -72,15 +75,18 @@ export function StimulusPanel() {
       </Section>
       <Section title="Band presets">
         <div className="grid3">
-          {BANDS.filter(([, a]) => a < maxHz).map(([name, a, b, exact]) => (
-            <button key={name} className="small" onClick={() => {
-              // Bands get a 10% margin so the sweep shows a little context around them. "Full range"
-              // is exact: with the margin it would overshoot the band end (6.3 GHz on a LiteVNA)
-              // and the stop would land wherever maxHz happens to be.
-              const m = exact ? 0 : (b - a) * 0.1;
-              setRange(a - m, Math.min(b + m, maxHz));
-            }} title={`${fmtHz(a)} – ${fmtHz(b)}`}>{t(name)}</button>
-          ))}
+          {BANDS.filter(([, a]) => a < maxHz).map(([name, a, b, exact]) => {
+            // Rated end (what "Full range" reaches) versus the entry limit.
+            const limit = exact ? sweepMaxHz : maxHz;
+            const m = exact ? 0 : (b - a) * 0.1;
+            return (
+              <button key={name} className="small" onClick={() => {
+                // Bands get a 10% margin so the sweep shows a little context around them. "Full range"
+                // is exact, so it ends at the rated sweep width instead of overshooting it.
+                setRange(a - m, Math.min(b + m, limit));
+              }} title={`${fmtHz(a)} – ${fmtHz(Math.min(b, limit))}`}>{t(name)}</button>
+            );
+          })}
         </div>
       </Section>
     </div>

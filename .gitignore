@@ -50,3 +50,6 @@ webvna-virtual-host.zip
 packaging/build-web.ps1
 packaging/web/
 packaging/*.7z
+
+# local deploy script (host, account, key path)
+packaging/deploy-web.ps1

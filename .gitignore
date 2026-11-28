@@ -49,3 +49,4 @@ webvna-virtual-host.zip
 # virtual-host packaging, kept only on the local machine
 packaging/build-web.ps1
 packaging/web/
+packaging/*.7z

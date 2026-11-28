@@ -59,10 +59,41 @@ $named = Join-Path $app ("release\WebVNA-{0}" -f $version)
 if (Test-Path $named) { Remove-Item $named -Recurse -Force }
 Move-Item $unpacked $named
 
+$files = (Get-ChildItem $named -Recurse -File | Measure-Object).Count
+$baseName = "WebVNA-$version"
+
+# 7-Zip (LZMA2) packs the Electron runtime roughly in half compared with a deflate zip.
+# Prefer an installed 7-Zip, then the copy electron-builder downloads, then fall back to zip.
+$sevenZip = $null
+foreach ($c in @("C:\Program Files\7-Zip\7z.exe", "C:\Program Files (x86)\7-Zip\7z.exe")) {
+    if (Test-Path $c) { $sevenZip = $c; break }
+}
+if (!$sevenZip) {
+    $cmd = Get-Command 7z -ErrorAction SilentlyContinue
+    if ($cmd) { $sevenZip = $cmd.Source }
+}
+if (!$sevenZip) {
+    $cached = Get-ChildItem (Join-Path $env:LOCALAPPDATA "electron-builder\Cache") -Recurse -Filter 7za.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($cached) { $sevenZip = $cached.FullName }
+}
+
+if ($sevenZip) {
+    $archive = Join-Path $pkg ("$baseName-windows-x64.7z")
+    if (Test-Path $archive) { Remove-Item $archive -Force }
+    Push-Location (Split-Path -Parent $named)
+    try {
+        & $sevenZip a -t7z -mx=9 -mmt=on -mtc=off -bso0 -bsp0 $archive $baseName
+        if ($LASTEXITCODE -ne 0) { throw "7-Zip failed (exit $LASTEXITCODE)." }
+    } finally { Pop-Location }
+    Write-Host ("Windows 7z  {0}  ({1:N1} MB, {2} files, v{3})" -f $archive, ((Get-Item $archive).Length / 1MB), $files, $version)
+    return
+}
+
+Write-Warning "7-Zip not found; writing a zip instead. Install 7-Zip for a much smaller archive."
 # Zip entry names use '/' so the archive also extracts correctly outside Windows.
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$zip = Join-Path $pkg ("WebVNA-{0}-windows-x64.zip" -f $version)
+$zip = Join-Path $pkg ("$baseName-windows-x64.zip")
 if (Test-Path $zip) { Remove-Item $zip -Force }
 $archive = [System.IO.Compression.ZipFile]::Open($zip, [System.IO.Compression.ZipArchiveMode]::Create)
 try {
@@ -74,5 +105,4 @@ try {
     }
 } finally { $archive.Dispose() }
 
-$files = (Get-ChildItem $named -Recurse -File | Measure-Object).Count
-Write-Host ("Windows zip  {0}  ({1:N1} MB, {2} files, v{3})" -f $zip, ((Get-Item $zip).Length / 1MB), $files, $version)
+Write-Host ("Windows zip {0}  ({1:N1} MB, {2} files, v{3})" -f $zip, ((Get-Item $zip).Length / 1MB), $files, $version)

@@ -4,7 +4,7 @@
 
 | 方式 | 产物 | 体积 | 说明 |
 |---|---|---|---|
-| **Electron**（推荐） | `packaging\WebVNA-1.0.0-windows-x64.zip` | 约 150 MB | 解压即用，自带 Chromium，窗口、串口选择器都可靠 |
+| **Electron**（推荐） | `packaging\WebVNA-1.0.0-windows-x64.7z` | 约 96 MB | 解压即用，自带 Chromium，窗口、串口选择器都可靠 |
 | 原生启动器（备选） | `packaging\out\WebVNA.exe` | 约 300 KB | 内置本地服务 + 调用系统 Edge，个别机器上窗口不弹出 |
 
 ---
@@ -38,7 +38,9 @@ powershell -ExecutionPolicy Bypass -File packaging\build-electron.ps1 -SkipBuild
 
 脚本会做：`npm run build` → 复制 `dist` 到 `packaging/electron/dist` → `electron-builder --win --dir`（只生成解压后的应用目录，**不生成单文件版和安装包**）→ 把这个目录打包成 zip。
 
-产物：`packaging\WebVNA-1.0.0-windows-x64.zip`。解压后是 `WebVNA-1.0.0\` 文件夹，双击里面的 `WebVNA.exe` 即可运行，无需安装、不写注册表（zip 内部路径使用 `/`，任何系统解压都不会出错）。
+产物：`packaging\WebVNA-1.0.0-windows-x64.7z`（**7-Zip / LZMA2**，约 96 MB；同样内容用 zip 是 151 MB）。解压后是 `WebVNA-1.0.0\` 文件夹，双击里面的 `WebVNA.exe` 即可运行，无需安装、不写注册表。Windows 11 的资源管理器可直接解压 .7z，其它系统用 7-Zip / p7zip。
+
+脚本会依次寻找 7-Zip：`C:\Program Files\7-Zip\7z.exe` → PATH 里的 `7z` → electron-builder 缓存里的 `7za.exe`；都找不到时退回 zip 并给出警告。
 
 首次打包会下载 Electron 运行时与 NSIS，脚本默认使用国内镜像：
 
@@ -51,7 +53,7 @@ ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-
 
 ### 使用
 
-- 解压 zip，双击 `WebVNA-1.0.0\WebVNA.exe` → 出现 WebVNA 窗口。
+- 解压 `.7z`，双击 `WebVNA-1.0.0\WebVNA.exe` → 出现 WebVNA 窗口。
 - 首次连接设备点「连接」，选择串口；之后重新连接会自动选中唯一的串口。
 - 应用数据在 `%APPDATA%\webvna-desktop\`（localStorage、缓存等）。
 

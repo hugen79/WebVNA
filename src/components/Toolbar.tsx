@@ -1,0 +1,94 @@
+import { useStore, set } from "../store";
+import { connect, connectSimulator, connectUsb, disconnect, hasWebSerial, hasWebUsb, startContinuous, stop, sweepOnce } from "../controller";
+import { calCovers } from "../lib/calibration";
+import { useEffect, useState } from "react";
+import { useT } from "../i18n";
+import { LangSelect } from "./inputs";
+
+export function Toolbar({ onMenu, menuOpen, onCalibrate }: { onMenu: () => void; menuOpen: boolean; onCalibrate: () => void }) {
+  const status = useStore((s) => s.status);
+  const info = useStore((s) => s.info);
+  const linkKind = useStore((s) => s.linkKind);
+  const offerUsb = useStore((s) => s.offerUsb);
+  const running = useStore((s) => s.running);
+  const continuous = useStore((s) => s.continuous);
+  const progress = useStore((s) => s.progress);
+  const cal = useStore((s) => s.cal);
+  const calEnabled = useStore((s) => s.calEnabled);
+  const deviceCal = useStore((s) => s.deviceCal);
+  const vbat = useStore((s) => s.vbat);
+  const start = useStore((s) => s.start), stopHz = useStore((s) => s.stop);
+  const lastSweepMs = useStore((s) => s.lastSweepMs);
+  const points = useStore((s) => s.points);
+  const t = useT();
+  const connected = status === "connected";
+  const [theme, setTheme] = useState<string>(() => { try { return localStorage.getItem("webvna.theme") || "auto"; } catch { return "auto"; } });
+  useEffect(() => {
+    if (theme === "auto") document.documentElement.removeAttribute("data-theme");
+    else document.documentElement.setAttribute("data-theme", theme);
+    try { localStorage.setItem("webvna.theme", theme); } catch { /* ignore */ }
+  }, [theme]);
+
+  // Keyboard: Space = single sweep, R = run/stop.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.closest("input, select, textarea")) return;
+      if (e.key === " " && connected) { e.preventDefault(); void sweepOnce(); }
+      if ((e.key === "r" || e.key === "R") && connected) { if (continuous) stop(); else void startContinuous(); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [connected, continuous]);
+
+  const badge = (cls: string, label: string, title: string) =>
+    <button className={`badge ${cls}`} onClick={onCalibrate} title={title}>{label}</button>;
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else void document.documentElement.requestFullscreen?.();
+  };
+  let calBadge = badge("warn", t("Raw"), t("Calibrate"));
+  if (deviceCal) calBadge = badge("ok", t("Device cal"), t("Calibrate"));
+  else if (cal && calEnabled) calBadge = calCovers(cal, start, stopHz)
+    ? badge("ok", t("Calibrated"), cal.name ? `${t("Calibrate")} — ${cal.name}` : t("Calibrate"))
+    : badge("warn", t("Cal (out of range)"), t("The sweep extends outside the calibrated range; edge terms are extrapolated."));
+  else if (cal) calBadge = badge("warn", t("Cal off"), t("Calibrate"));
+
+  return (
+    <div className="toolbar">
+      <button className="mobile-only menu-btn" onClick={onMenu} aria-label={t("Settings")} aria-expanded={menuOpen}>☰</button>
+      <button className="brand" onClick={() => set({ aboutOpen: true })} title={t("About WebVNA")}>WebVNA</button>
+      {!connected ? (
+        <>
+          <button
+            className="primary"
+            disabled={status === "connecting" || (!hasWebSerial() && !hasWebUsb())}
+            onClick={() => connect()}
+            title={(!hasWebSerial() && !hasWebUsb()) ? t("Web Serial needs Chrome or Edge") : ""}
+          >{t("Connect")}</button>
+          {offerUsb && <button disabled={status === "connecting"} onClick={() => connectUsb()}>{t("Try WebUSB")}</button>}
+          <button disabled={status === "connecting"} onClick={() => connectSimulator()}>{t("Simulator")}</button>
+        </>
+      ) : (
+        <button onClick={() => disconnect()}>{t("Disconnect")}</button>
+      )}
+      {connected && info && <span className="hint device-info">{info.model} · {t("fw {0}.{1}", info.fwMajor, info.fwMinor)} · {linkKind}{vbat != null ? ` · ${vbat.toFixed(2)} V` : ""}</span>}
+      {status === "connecting" && <span className="hint">{t("Connecting…")}</span>}
+      <span className="spacer" />
+      {calBadge}
+      <button disabled={!connected || running} onClick={() => sweepOnce()} title={t("Single sweep (Space)")}>{t("Sweep")}</button>
+      {continuous
+        ? <button className="on" onClick={() => stop()} title={t("Stop (R)")}>{t("Stop{0}", "")}</button>
+        : <button className="primary" disabled={!connected || running} onClick={() => startContinuous()} title={t("Run continuously (R)")}>{t("Run")}</button>}
+      <div className="progress" title={lastSweepMs ? t("Last sweep {0} s ({1} pts/s)", (lastSweepMs / 1000).toFixed(2), Math.round(points / (lastSweepMs / 1000))) : ""}>
+        <div style={{ width: `${(running ? progress : 0) * 100}%` }} />
+      </div>
+      <select className="theme-select" aria-label={t("Theme")} value={theme} onChange={(e) => setTheme(e.target.value)}>
+        <option value="auto">{t("Auto theme")}</option>
+        <option value="light">{t("Light")}</option>
+        <option value="dark">{t("Dark")}</option>
+      </select>
+      <LangSelect className="theme-select" />
+      <button className="small" onClick={toggleFullscreen} title={t("Fullscreen")} aria-label={t("Fullscreen")}>⛶</button>
+    </div>
+  );
+}

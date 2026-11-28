@@ -1,0 +1,28 @@
+{
+  "name": "webvna-desktop",
+  "version": "1.0.0",
+  "description": "WebVNA desktop shell (Electron): serves the built web app on 127.0.0.1 and wraps it in a native window.",
+  "main": "main.js",
+  "author": "hugen79",
+  "license": "MIT",
+  "private": true,
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.webvna.desktop",
+    "productName": "WebVNA",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "dist/**/*"
+    ],
+    "win": {
+      "icon": "build/icon.ico"
+    }
+  }
+}

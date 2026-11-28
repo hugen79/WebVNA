@@ -1,0 +1,51 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+hw-report.json
+*.tsbuildinfo
+*.s1p
+*.s2p
+.claude/settings.local.json
+
+# packaging build output
+packaging/out
+packaging/*.zip
+
+# electron packaging
+packaging/electron/node_modules
+packaging/electron/dist
+packaging/electron/release
+
+# web release staging
+packaging/out-web
+
+# EdgeOne CLI link, kept only on the local machine
+.edgeone/
+
+# virtual-host release, built locally by packaging/build-web.ps1
+webvna-virtual-host.zip
+
+# virtual-host packaging, kept only on the local machine
+packaging/build-web.ps1
+packaging/web/

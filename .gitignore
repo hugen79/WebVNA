@@ -53,3 +53,4 @@ packaging/*.7z
 
 # local deploy script (host, account, key path)
 packaging/deploy-web.ps1
+packaging/*.tar.gz

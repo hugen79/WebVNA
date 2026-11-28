@@ -5,13 +5,13 @@ import { MIN_HZ } from "../lib/protocol";
 import { fmtHz } from "../lib/units";
 import { useT } from "../i18n";
 
-const BANDS: [string, number, number][] = [
+const BANDS: [string, number, number, boolean?][] = [
   ["160 m", 1.8e6, 2.0e6], ["80 m", 3.5e6, 4.0e6], ["60 m", 5.3e6, 5.4e6], ["40 m", 7.0e6, 7.3e6], ["30 m", 10.1e6, 10.15e6],
   ["20 m", 14.0e6, 14.35e6], ["17 m", 18.068e6, 18.168e6], ["15 m", 21.0e6, 21.45e6], ["12 m", 24.89e6, 24.99e6], ["10 m", 28.0e6, 29.7e6],
   ["6 m", 50e6, 54e6], ["4 m", 70e6, 70.5e6], ["2 m", 144e6, 148e6], ["1.25 m", 222e6, 225e6], ["70 cm", 420e6, 450e6],
   ["LoRa / ISM 433", 433.05e6, 434.79e6], ["ISM 868", 863e6, 870e6], ["ISM 915", 902e6, 928e6], ["23 cm", 1240e6, 1300e6],
   ["GPS L1", 1565e6, 1585e6], ["13 cm / Wi-Fi 2.4", 2300e6, 2500e6], ["9 cm", 3300e6, 3500e6], ["Wi-Fi 5", 5150e6, 5850e6],
-  ["HF 1–30 MHz", 1e6, 30e6], ["Full range", 50e3, 6.3e9],
+  ["HF 1–30 MHz", 1e6, 30e6], ["Full range", 50e3, 6.3e9, true],
 ];
 
 const POINTS = [11, 51, 101, 201, 401, 801, 1001, 1601, 2001, 4001, 10001, 20001, 65535];
@@ -72,9 +72,12 @@ export function StimulusPanel() {
       </Section>
       <Section title="Band presets">
         <div className="grid3">
-          {BANDS.filter(([, a]) => a < maxHz).map(([name, a, b]) => (
+          {BANDS.filter(([, a]) => a < maxHz).map(([name, a, b, exact]) => (
             <button key={name} className="small" onClick={() => {
-              const m = (b - a) * 0.1;
+              // Bands get a 10% margin so the sweep shows a little context around them. "Full range"
+              // is exact: with the margin it would overshoot the band end (6.3 GHz on a LiteVNA)
+              // and the stop would land wherever maxHz happens to be.
+              const m = exact ? 0 : (b - a) * 0.1;
               setRange(a - m, Math.min(b + m, maxHz));
             }} title={`${fmtHz(a)} – ${fmtHz(b)}`}>{t(name)}</button>
           ))}

@@ -233,8 +233,22 @@ export function setSimDut(d: MockLink["dut"]) {
 /** Use an imported .s1p/.s2p as the simulated DUT; clearing it falls back to the antenna. */
 export function setSimFile(file: MockLink["file"]) {
   const dut: MockLink["dut"] = file ? "file" : get().simDut === "file" ? "antenna" : get().simDut;
-  set({ simFile: file, simDut: dut });
+  const patch: { simFile: MockLink["file"]; simDut: MockLink["dut"]; start?: number; stop?: number; points?: number } = { simFile: file, simDut: dut };
+  // Match the sweep to the imported measurement, so the simulated trace lines up with the file.
+  if (file && file.f.length > 1) {
+    const info = get().info;
+    const minHz = info?.minHz ?? 10e3, maxHz = info?.maxHz ?? 6.3e9;
+    const start = Math.max(minHz, Math.min(Math.round(file.f[0]), maxHz));
+    const stop = Math.max(minHz, Math.min(Math.round(file.f[file.f.length - 1]), maxHz));
+    if (stop > start) {
+      patch.start = start;
+      patch.stop = stop;
+      patch.points = Math.max(2, Math.min(file.f.length, info?.maxPoints ?? 65535));
+    }
+  }
+  set(patch);
   if (link instanceof MockLink) { link.file = file; link.dut = dut; }
+  restartIfRunning();
 }
 
 /* ------------------------------------------------------------------ device settings */

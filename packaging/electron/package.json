@@ -1,6 +1,6 @@
 {
   "name": "webvna-desktop",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "WebVNA desktop shell (Electron): serves the built web app on 127.0.0.1 and wraps it in a native window.",
   "main": "main.js",
   "author": "hugen79",

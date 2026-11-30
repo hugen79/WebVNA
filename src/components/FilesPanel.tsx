@@ -37,6 +37,7 @@ export function FilesPanel() {
           <span style={{ border: "1px solid var(--line)", borderRadius: 6, padding: "5px 10px", cursor: "pointer", color: "var(--fg)", fontSize: 14, display: "inline-block" }}>{t("Open .s1p / .s2p…")}</span>
         </label>
         <p className="hint">{t("Imported files are shown as reference traces (Display tab). RI, MA and DB formats, any frequency unit and reference impedance.")}</p>
+        <p className="hint">💡 {t("To show a Touchstone file as a trace instead of a reference: disconnect the device on the Device tab, connect the Simulator and import the file there (the sweep then matches the file).")}</p>
       </Section>
       <Section title="Auto-save">
         <Check checked={s.autoSave} onChange={async (v) => { if (v && !(await chooseAutoSaveDir())) return; set({ autoSave: v }); }}>{t("Save every sweep as Touchstone")}</Check>

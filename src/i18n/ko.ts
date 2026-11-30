@@ -514,4 +514,5 @@ export const KO: Record<string, string> = {
   "GAIN": "이득",
   "Imported file": "가져온 파일",
   "Import .s1p / .s2p…": ".s1p / .s2p 가져오기…",
+  "To show a Touchstone file as a trace instead of a reference: disconnect the device on the Device tab, connect the Simulator and import the file there (the sweep then matches the file).": "Touchstone 파일을 참조가 아닌 트레이스로 표시하려면: 장치 탭에서 장치 연결을 해제하고 시뮬레이터에 연결한 뒤 그곳에서 파일을 가져오세요. 스윕 범위는 파일에 맞춰집니다.",
 };

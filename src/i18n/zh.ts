@@ -514,4 +514,5 @@ export const ZH: Record<string, string> = {
   "GAIN": "增益",
   "Imported file": "导入的文件",
   "Import .s1p / .s2p…": "导入 .s1p / .s2p…",
+  "To show a Touchstone file as a trace instead of a reference: disconnect the device on the Device tab, connect the Simulator and import the file there (the sweep then matches the file).": "要把 Touchstone 文件显示为轨迹（而不是参考曲线）：先在「设备」页断开设备连接，再连接「模拟器」并在那里导入该文件，扫描范围会自动跟随文件。",
 };

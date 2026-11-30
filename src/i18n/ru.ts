@@ -514,4 +514,5 @@ export const RU: Record<string, string> = {
   "GAIN": "УСИЛЕНИЕ",
   "Imported file": "Импортированный файл",
   "Import .s1p / .s2p…": "Импорт .s1p / .s2p…",
+  "To show a Touchstone file as a trace instead of a reference: disconnect the device on the Device tab, connect the Simulator and import the file there (the sweep then matches the file).": "Чтобы показывать файл Touchstone трассой, а не опорной кривой: отключите прибор на вкладке «Устройство», подключите «Симулятор» и импортируйте файл там (развёртка подстроится под файл).",
 };

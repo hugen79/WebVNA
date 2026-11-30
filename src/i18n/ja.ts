@@ -514,4 +514,5 @@ export const JA: Record<string, string> = {
   "GAIN": "ゲイン",
   "Imported file": "読み込んだファイル",
   "Import .s1p / .s2p…": ".s1p / .s2p を読み込む…",
+  "To show a Touchstone file as a trace instead of a reference: disconnect the device on the Device tab, connect the Simulator and import the file there (the sweep then matches the file).": "Touchstone ファイルを参照ではなくトレースとして表示するには：「デバイス」タブでデバイスを切断し、「シミュレータ」に接続してそこでファイルを読み込んでください（スイープ範囲はファイルに合わせて設定されます）。",
 };

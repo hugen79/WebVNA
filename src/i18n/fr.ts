@@ -514,4 +514,5 @@ export const FR: Record<string, string> = {
   "GAIN": "GAIN",
   "Imported file": "Fichier importé",
   "Import .s1p / .s2p…": "Importer .s1p / .s2p…",
+  "To show a Touchstone file as a trace instead of a reference: disconnect the device on the Device tab, connect the Simulator and import the file there (the sweep then matches the file).": "Pour afficher un fichier Touchstone comme courbe plutôt que comme référence : déconnectez l'appareil dans l'onglet Appareil, lancez le Simulateur et importez-y le fichier (le balayage se règle sur le fichier).",
 };

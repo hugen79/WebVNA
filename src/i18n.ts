@@ -1,7 +1,7 @@
 import { useStore, get } from "./store";
 import { ZH } from "./i18n/zh";
 
-export type Lang = "en" | "uk" | "zh" | "es" | "fr" | "pt" | "ru" | "ja" | "ko" | "de";
+export type Lang = "en" | "uk" | "zh" | "es" | "fr" | "pt" | "ru" | "ja" | "ko" | "de" | "pl" | "nl";
 /** Native names, ordered by number of speakers (English is the source language). */
 export const LANGS: [Lang, string][] = [
   ["en", "English"],
@@ -13,7 +13,9 @@ export const LANGS: [Lang, string][] = [
   ["ja", "日本語"],
   ["ko", "한국어"],
   ["de", "Deutsch"],
+  ["pl", "Polski"],
   ["uk", "Українська"],
+  ["nl", "Nederlands"],
 ];
 
 // English needs no dictionary (the keys are the English text) and Chinese ships in the main
@@ -29,6 +31,8 @@ const LOADERS: Partial<Record<Lang, () => Promise<Record<string, string>>>> = {
   ja: () => import("./i18n/ja").then((m) => m.JA),
   ko: () => import("./i18n/ko").then((m) => m.KO),
   de: () => import("./i18n/de").then((m) => m.DE),
+  pl: () => import("./i18n/pl").then((m) => m.PL),
+  nl: () => import("./i18n/nl").then((m) => m.NL),
 };
 
 const pending = new Map<Lang, Promise<void>>();

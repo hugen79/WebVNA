@@ -7,9 +7,9 @@
 Open the page in Chrome, Edge or Firefox, plug the analyzer into a USB port, press **Connect** and sweep. No hardware? Press **Simulator** and every screen works against a byte-level device emulator.
 
 > **This is a fork of [vkopitsa/WebVNA](https://github.com/vkopitsa/WebVNA) by [Vladimir Kopitsa](https://github.com/vkopitsa).**
-> The device protocol, the simulator, the calibration engine, the chart rendering and most of the UI are his work, and this project would not exist without it. This fork adds device coverage (nanoVNA-H/H4, DFU flashing, LibreCAL), a limit test, an overlay chart, ten interface languages and release packaging. See [What this fork changes](#what-this-fork-changes) and [Credits and thanks](#credits-and-thanks).
+> The device protocol, the simulator, the calibration engine, the chart rendering and most of the UI are his work, and this project would not exist without it. This fork adds device coverage (nanoVNA-H/H4, DFU flashing, LibreCAL), a limit test, an overlay chart, twelve interface languages and release packaging. See [What this fork changes](#what-this-fork-changes) and [Credits and thanks](#credits-and-thanks).
 
-> **How this fork was built.** The changes in this fork were written by **[DeepSeek](https://www.deepseek.com/)**, an AI coding assistant, following the maintainer's instructions; the maintainer builds and tests them on real hardware. The Chinese, Spanish, French, Portuguese, Russian, Japanese, Korean and German interface strings added here were generated **entirely by AI and have not been proof-read** by native speakers — corrections are very welcome.
+> **How this fork was built.** The changes in this fork were written by **[DeepSeek](https://www.deepseek.com/)**, an AI coding assistant, following the maintainer's instructions; the maintainer builds and tests them on real hardware. The Chinese, Spanish, French, Portuguese, Russian, Japanese, Korean, German, Polish and Dutch interface strings added here were generated **entirely by AI and have not been proof-read** by native speakers — corrections are very welcome.
 
 ![WebVNA showing an antenna sweep with SWR and Smith charts](public/og-image.jpg)
 
@@ -21,7 +21,7 @@ WebVNA 是一个运行在浏览器里的矢量网络分析仪，通过 Web Seria
 
 **在线使用：<https://webvna.nanovna.com/>**（Chrome / Edge / Firefox，需要 HTTPS；没有硬件可点「模拟器」）
 
-本项目是 [vkopitsa/WebVNA](https://github.com/vkopitsa/WebVNA) 的衍生分支，原作者是 **Vladimir Kopitsa**。协议实现、设备模拟器、校准算法、绘图和大部分界面均来自原项目；本分支在此基础上增加了 nanoVNA-H/H4 支持、DFU 固件升级、LibreCAL 电子校准、极限测试、直角坐标 + 史密斯叠加图表、十种界面语言与发布打包。
+本项目是 [vkopitsa/WebVNA](https://github.com/vkopitsa/WebVNA) 的衍生分支，原作者是 **Vladimir Kopitsa**。协议实现、设备模拟器、校准算法、绘图和大部分界面均来自原项目；本分支在此基础上增加了 nanoVNA-H/H4 支持、DFU 固件升级、LibreCAL 电子校准、极限测试、直角坐标 + 史密斯叠加图表、十二种界面语言与发布打包。
 
 > **说明：** 本分支的全部修改由 AI 编程助手 **DeepSeek** 按维护者要求完成，构建与硬件验证由维护者进行。
 > 本分支新增的界面翻译（中文、西班牙语、法语、葡萄牙语、俄语、日语、韩语、德语）**全部由 AI 生成，尚未逐条人工核对**，术语或措辞如有不妥，欢迎提交 issue 或 PR。
@@ -46,7 +46,7 @@ A summary of the differences from upstream. Everything not listed here behaves a
 
 ### Interface
 
-- **Ten interface languages.** Full Chinese, Spanish, French, Portuguese, Russian, Japanese, Korean, German and Ukrainian translations (all 512 strings) next to English. Dictionaries load on demand — Chinese ships with the bundle, every other language is a 10 KB chunk fetched when it is selected. The first run follows the browser's language and falls back to English; an explicit choice in the selector persists (`Auto` returns to browser detection).
+- **Twelve interface languages.** Full Chinese, Spanish, French, Portuguese, Russian, Japanese, Korean, German, Polish, Dutch and Ukrainian translations (the complete string set) next to English. Dictionaries load on demand — Chinese ships with the bundle, every other language is a 10 KB chunk fetched when it is selected. The first run follows the browser's language and falls back to English; an explicit choice in the selector persists (`Auto` returns to browser detection).
 - **Overlay chart.** A per-chart kind that draws the rectangular grid and the Smith/polar grid in *one* chart: the rectangular layer keeps marker dragging, Shift-drag zoom and the scale tools, the Smith circle is inscribed in the same plot area and is pointer-transparent.
 - **Chart layouts.** Two- and three-chart arrangements, plus the overlay kind above.
 - **Limit test** (E5071C style). Upper and/or lower limit lines per trace, with a floating PASS/FAIL result and the failing point count; a single point is a flat line, two or more give a sloped line.
@@ -75,7 +75,7 @@ A summary of the differences from upstream. Everything not listed here behaves a
 - **Time domain:** TDR/DTF with low-pass impulse/step and band-pass modes, Kaiser windows, velocity factor, distance or time axis.
 - **Files:** Touchstone `.s1p`/`.s2p` (RI/MA/DB) and CSV export/import, auto-save to a folder, chart PNG.
 - **Simulator:** a byte-level LiteVNA emulator with antenna, filter, crystal, cable, RLC and calibration-standard DUTs. Try everything without hardware.
-- **Languages:** English, 中文, Español, Français, Português, Русский, 日本語, 한국어, Deutsch, Українська.
+- **Languages:** English, 中文, Español, Français, Português, Русский, 日本語, 한국어, Deutsch, Polski, Українська, Nederlands — every dictionary covers the full string set.
 - **PWA:** installable, works offline after the first load.
 
 ## Quick start

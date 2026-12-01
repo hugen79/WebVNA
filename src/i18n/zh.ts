@@ -515,4 +515,8 @@ export const ZH: Record<string, string> = {
   "Imported file": "导入的文件",
   "Import .s1p / .s2p…": "导入 .s1p / .s2p…",
   "To show a Touchstone file as a trace instead of a reference: disconnect the device on the Device tab, connect the Simulator and import the file there (the sweep then matches the file).": "要把 Touchstone 文件显示为轨迹（而不是参考曲线）：先在「设备」页断开设备连接，再连接「模拟器」并在那里导入该文件，扫描范围会自动跟随文件。",
+  "Not calibrated": "未校准",
+  "Interpolated cal": "插值校准",
+  "The sweep points differ from the calibration, so the error terms are interpolated.": "扫描点数与校准点数不同，误差项已按扫描点插值。",
+  "The device's own calibration is used; its points cannot be checked against this sweep.": "使用设备内部校准；无法确认它的频点是否与当前扫描一致。",
 };

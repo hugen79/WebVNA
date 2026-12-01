@@ -32,6 +32,13 @@ export function RectChart({ chartIndex, onMarkers, layer = false }: { chartIndex
   const wrap = useRef<HTMLDivElement>(null);
 
   const xr = useMemo(() => {
+    // Zero span: CW mode (every point on the CW frequency) or start == stop. All samples then share
+    // one frequency, so the plot spreads them across the width by sample index instead of collapsing
+    // them onto a single pixel column.
+    if (xKind === "freq" && (sweepMode === "cw" || s.stop <= s.start)) {
+      const f = sweepMode === "cw" ? s.cwFreq : s.start;
+      return { lo: f, hi: f, log: false, zero: true };
+    }
     let lo: number, hi: number;
     if (xKind === "freq") { lo = s.start; hi = s.stop; }
     else {
@@ -40,13 +47,21 @@ export function RectChart({ chartIndex, onMarkers, layer = false }: { chartIndex
       if (!isFinite(lo)) { lo = 0; hi = 1; }
     }
     if (hi <= lo) hi = lo + 1;
-    return { lo, hi, log: xKind === "freq" && sweepMode === "log" && lo > 0 };
-  }, [series, xKind, sweepMode, s.start, s.stop]);
+    return { lo, hi, log: xKind === "freq" && sweepMode === "log" && lo > 0, zero: false };
+  }, [series, xKind, sweepMode, s.start, s.stop, s.cwFreq]);
 
   const geom = (w: number, h: number) => {
     const pw = w - M.l - M.r, ph = h - M.t - M.b;
-    const xToPx = (x: number) => M.l + (xr.log ? Math.log(x / xr.lo) / Math.log(xr.hi / xr.lo) : (x - xr.lo) / (xr.hi - xr.lo)) * pw;
-    const pxToX = (px: number) => { const t = Math.min(1, Math.max(0, (px - M.l) / pw)); return xr.log ? xr.lo * Math.pow(xr.hi / xr.lo, t) : xr.lo + t * (xr.hi - xr.lo); };
+    // In zero span the draw loop derives x from the sample index; anything that asks for a real
+    // frequency (markers, limit lines) lands in the middle of the plot.
+    const xToPx = (x: number) => xr.zero
+      ? M.l + pw / 2
+      : M.l + (xr.log ? Math.log(x / xr.lo) / Math.log(xr.hi / xr.lo) : (x - xr.lo) / (xr.hi - xr.lo)) * pw;
+    const pxToX = (px: number) => {
+      if (xr.zero) return xr.lo;
+      const t = Math.min(1, Math.max(0, (px - M.l) / pw));
+      return xr.log ? xr.lo * Math.pow(xr.hi / xr.lo, t) : xr.lo + t * (xr.hi - xr.lo);
+    };
     return { pw, ph, xToPx, pxToX };
   };
 
@@ -60,15 +75,25 @@ export function RectChart({ chartIndex, onMarkers, layer = false }: { chartIndex
     // grid
     ctx.strokeStyle = grid; ctx.lineWidth = 1;
     for (let i = 0; i <= DIV_Y; i++) { const y = Math.round(M.t + (ph * i) / DIV_Y) + 0.5; ctx.beginPath(); ctx.moveTo(M.l, y); ctx.lineTo(M.l + pw, y); ctx.stroke(); }
-    const xt: number[] = [];
-    if (xr.log) { for (let e = Math.floor(Math.log10(xr.lo)); e <= Math.ceil(Math.log10(xr.hi)); e++) for (const m of [1, 2, 5]) { const v = m * 10 ** e; if (v >= xr.lo && v <= xr.hi) xt.push(v); } }
-    else for (let i = 0; i <= DIV_X; i++) xt.push(xr.lo + ((xr.hi - xr.lo) * i) / DIV_X);
     ctx.fillStyle = fg; ctx.textAlign = "center"; ctx.textBaseline = "top";
-    xt.forEach((v, i) => {
-      const x = Math.round(xToPx(v)) + 0.5;
-      ctx.beginPath(); ctx.moveTo(x, M.t); ctx.lineTo(x, M.t + ph); ctx.stroke();
-      if (xr.log || i % 2 === 0 || pw > 700) ctx.fillText(xLabel(v), x, M.t + ph + 6);
-    });
+    if (xr.zero) {
+      // Zero span: the x axis has no frequency range, so keep the division grid and label the axis
+      // with the single frequency being swept.
+      for (let i = 0; i <= DIV_X; i++) {
+        const x = Math.round(M.l + (pw * i) / DIV_X) + 0.5;
+        ctx.beginPath(); ctx.moveTo(x, M.t); ctx.lineTo(x, M.t + ph); ctx.stroke();
+      }
+      ctx.fillText(`${xLabel(xr.lo)} · ${tr("CW (zero span)")}`, M.l + pw / 2, M.t + ph + 6);
+    } else {
+      const xt: number[] = [];
+      if (xr.log) { for (let e = Math.floor(Math.log10(xr.lo)); e <= Math.ceil(Math.log10(xr.hi)); e++) for (const m of [1, 2, 5]) { const v = m * 10 ** e; if (v >= xr.lo && v <= xr.hi) xt.push(v); } }
+      else for (let i = 0; i <= DIV_X; i++) xt.push(xr.lo + ((xr.hi - xr.lo) * i) / DIV_X);
+      xt.forEach((v, i) => {
+        const x = Math.round(xToPx(v)) + 0.5;
+        ctx.beginPath(); ctx.moveTo(x, M.t); ctx.lineTo(x, M.t + ph); ctx.stroke();
+        if (xr.log || i % 2 === 0 || pw > 700) ctx.fillText(xLabel(v), x, M.t + ph + 6);
+      });
+    }
     ctx.strokeStyle = gridStrong; ctx.strokeRect(M.l + 0.5, M.t + 0.5, pw, ph);
 
     if (!series.length) {
@@ -118,7 +143,7 @@ export function RectChart({ chartIndex, onMarkers, layer = false }: { chartIndex
       for (let i = 0; i < se.x.length; i += step) {
         const v = se.y[i];
         if (Number.isNaN(v)) { started = false; continue; } // ±Infinity (e.g. SWR at |Γ| ≥ 1) is clipped at the edge
-        const x = xToPx(se.x[i]), y = Math.max(-1e4, Math.min(1e4, yToPx(se, v)));
+        const x = xr.zero ? M.l + (pw * i) / Math.max(1, se.x.length - 1) : xToPx(se.x[i]), y = Math.max(-1e4, Math.min(1e4, yToPx(se, v)));
         if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
       }
       ctx.stroke();

@@ -129,6 +129,8 @@ export interface State {
   calWork: CalWork;
   cal: CalData | null;
   terms: ErrorTerms | null;
+  /** True while the applied calibration is interpolated onto the current sweep grid (derived, not saved). */
+  calInterp: boolean;
   calEnabled: boolean;
   kit: CalKit;
   enhancedResponse: boolean;
@@ -185,7 +187,7 @@ export const initialState: State = {
   status: "disconnected", linkKind: "", offerUsb: false, bootloader: false, flashing: false, flashProgress: 0, dfuOpen: false, aboutOpen: false, ecalOpen: false, info: null, serial: "", vbat: null, simDut: "antenna", simFile: null,
   start: 10e6, stop: 900e6, points: 201, sweepMode: "linear", cwFreq: 435e6, swAverage: 1, ifAverage: 1, nanoIfbw: 1000, powerHf: 3, powerLf: 1, power: 255, channelsMode: 0, deviceCal: false,
   running: false, continuous: false, progress: 0, sweepCount: 0, lastSweepMs: 0, raw: [], data: [], frozen: false,
-  calWork: { freqs: null, meas: {}, thru11: null }, cal: null, terms: null, calEnabled: true, kit: IDEAL_KIT, enhancedResponse: false, correction: NO_CORRECTION,
+  calWork: { freqs: null, meas: {}, thru11: null }, cal: null, terms: null, calInterp: false, calEnabled: true, kit: IDEAL_KIT, enhancedResponse: false, correction: NO_CORRECTION,
   traces: defaultTraces(), activeTrace: 0, memories: {}, refs: [], markers: defaultMarkers(), activeMarker: 0, deltaRef: null,
   tdr: DEFAULT_TDR, smithAdmittance: false, smithReadout: "rlc", charts: defaultCharts(), maximizedChart: null, layout2: "lr", layout3: "top2", showLog: false, measure: "off", measureVf: 0.66,
   limit: { enabled: false, trace: 0, upper: [], lower: [] },

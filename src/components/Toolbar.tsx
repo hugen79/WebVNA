@@ -12,14 +12,12 @@ export function Toolbar({ onMenu, menuOpen, onCalibrate }: { onMenu: () => void;
   const offerUsb = useStore((s) => s.offerUsb);
   const running = useStore((s) => s.running);
   const continuous = useStore((s) => s.continuous);
-  const progress = useStore((s) => s.progress);
   const cal = useStore((s) => s.cal);
+  const calInterp = useStore((s) => s.calInterp);
   const calEnabled = useStore((s) => s.calEnabled);
   const deviceCal = useStore((s) => s.deviceCal);
   const vbat = useStore((s) => s.vbat);
   const start = useStore((s) => s.start), stopHz = useStore((s) => s.stop);
-  const lastSweepMs = useStore((s) => s.lastSweepMs);
-  const points = useStore((s) => s.points);
   const t = useT();
   const connected = status === "connected";
   const [theme, setTheme] = useState<string>(() => { try { return localStorage.getItem("webvna.theme") || "auto"; } catch { return "auto"; } });
@@ -46,12 +44,17 @@ export function Toolbar({ onMenu, menuOpen, onCalibrate }: { onMenu: () => void;
     if (document.fullscreenElement) void document.exitFullscreen();
     else void document.documentElement.requestFullscreen?.();
   };
-  let calBadge = badge("warn", t("Raw"), t("Calibrate"));
-  if (deviceCal) calBadge = badge("ok", t("Device cal"), t("Calibrate"));
-  else if (cal && calEnabled) calBadge = calCovers(cal, start, stopHz)
-    ? badge("ok", t("Calibrated"), cal.name ? `${t("Calibrate")} — ${cal.name}` : t("Calibrate"))
-    : badge("warn", t("Cal (out of range)"), t("The sweep extends outside the calibrated range; edge terms are extrapolated."));
-  else if (cal) calBadge = badge("warn", t("Cal off"), t("Calibrate"));
+  let calBadge = badge("warn", t("Not calibrated"), t("Calibrate"));
+  if (deviceCal) calBadge = badge("info", t("Device cal"), t("The device's own calibration is used; its points cannot be checked against this sweep."));
+  else if (cal && calEnabled) {
+    if (!calCovers(cal, start, stopHz)) {
+      calBadge = badge("warn", t("Cal (out of range)"), t("The sweep extends outside the calibrated range; edge terms are extrapolated."));
+    } else if (calInterp) {
+      calBadge = badge("info", t("Interpolated cal"), t("The sweep points differ from the calibration, so the error terms are interpolated."));
+    } else {
+      calBadge = badge("ok", t("Calibrated"), cal.name ? `${t("Calibrate")} — ${cal.name}` : t("Calibrate"));
+    }
+  } else if (cal) calBadge = badge("warn", t("Cal off"), t("Calibrate"));
 
   return (
     <div className="toolbar">
@@ -69,19 +72,18 @@ export function Toolbar({ onMenu, menuOpen, onCalibrate }: { onMenu: () => void;
           <button disabled={status === "connecting"} onClick={() => connectSimulator()}>{t("Simulator")}</button>
         </>
       ) : (
-        <button onClick={() => disconnect()}>{t("Disconnect")}</button>
+        <>
+          <button onClick={() => disconnect()}>{t("Disconnect")}</button>
+          <button disabled={running} onClick={() => sweepOnce()} title={t("Single sweep (Space)")}>{t("Sweep")}</button>
+          {continuous
+            ? <button className="on" onClick={() => stop()} title={t("Stop (R)")}>{t("Stop{0}", "")}</button>
+            : <button className="primary" disabled={running} onClick={() => startContinuous()} title={t("Run continuously (R)")}>{t("Run")}</button>}
+        </>
       )}
       {connected && info && <span className="hint device-info">{info.model} · {t("fw {0}.{1}", info.fwMajor, info.fwMinor)} · {linkKind}{vbat != null ? ` · ${vbat.toFixed(2)} V` : ""}</span>}
       {status === "connecting" && <span className="hint">{t("Connecting…")}</span>}
       <span className="spacer" />
       {calBadge}
-      <button disabled={!connected || running} onClick={() => sweepOnce()} title={t("Single sweep (Space)")}>{t("Sweep")}</button>
-      {continuous
-        ? <button className="on" onClick={() => stop()} title={t("Stop (R)")}>{t("Stop{0}", "")}</button>
-        : <button className="primary" disabled={!connected || running} onClick={() => startContinuous()} title={t("Run continuously (R)")}>{t("Run")}</button>}
-      <div className="progress" title={lastSweepMs ? t("Last sweep {0} s ({1} pts/s)", (lastSweepMs / 1000).toFixed(2), Math.round(points / (lastSweepMs / 1000))) : ""}>
-        <div style={{ width: `${(running ? progress : 0) * 100}%` }} />
-      </div>
       <select className="theme-select" aria-label={t("Theme")} value={theme} onChange={(e) => setTheme(e.target.value)}>
         <option value="auto">{t("Auto theme")}</option>
         <option value="light">{t("Light")}</option>

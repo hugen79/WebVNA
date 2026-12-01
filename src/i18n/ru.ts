@@ -515,4 +515,8 @@ export const RU: Record<string, string> = {
   "Imported file": "Импортированный файл",
   "Import .s1p / .s2p…": "Импорт .s1p / .s2p…",
   "To show a Touchstone file as a trace instead of a reference: disconnect the device on the Device tab, connect the Simulator and import the file there (the sweep then matches the file).": "Чтобы показывать файл Touchstone трассой, а не опорной кривой: отключите прибор на вкладке «Устройство», подключите «Симулятор» и импортируйте файл там (развёртка подстроится под файл).",
+  "Not calibrated": "Без калибровки",
+  "Interpolated cal": "Интерполяц. калибр.",
+  "The sweep points differ from the calibration, so the error terms are interpolated.": "Точки развёртки отличаются от калибровки, поэтому погрешности интерполируются.",
+  "The device's own calibration is used; its points cannot be checked against this sweep.": "Используется внутренняя калибровка прибора; проверить соответствие её точек этой развёртке нельзя.",
 };

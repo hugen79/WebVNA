@@ -515,4 +515,8 @@ export const FR: Record<string, string> = {
   "Imported file": "Fichier importé",
   "Import .s1p / .s2p…": "Importer .s1p / .s2p…",
   "To show a Touchstone file as a trace instead of a reference: disconnect the device on the Device tab, connect the Simulator and import the file there (the sweep then matches the file).": "Pour afficher un fichier Touchstone comme courbe plutôt que comme référence : déconnectez l'appareil dans l'onglet Appareil, lancez le Simulateur et importez-y le fichier (le balayage se règle sur le fichier).",
+  "Not calibrated": "Non étalonné",
+  "Interpolated cal": "Étal. interpolé",
+  "The sweep points differ from the calibration, so the error terms are interpolated.": "Les points de balayage diffèrent de l'étalonnage : les termes d'erreur sont interpolés.",
+  "The device's own calibration is used; its points cannot be checked against this sweep.": "L'étalonnage interne de l'appareil est utilisé ; impossible de vérifier si ses points correspondent à ce balayage.",
 };

@@ -97,8 +97,9 @@ button.badge:hover:not(:disabled) { border-color: currentColor; }
 .badge.ok { color: var(--ok); }
 .badge.warn { color: var(--warn); }
 .badge.err { color: var(--err); }
-.progress { width: 120px; height: 6px; background: var(--panel2); border-radius: 3px; overflow: hidden; }
-.progress > div { height: 100%; background: var(--accent); transition: width 0.1s; }
+/* Calibrated, but not exactly on this sweep: interpolated terms, or a device calibration whose grid
+   cannot be checked. Blue keeps it apart from the green "exact" and amber "attention" states. */
+.badge.info { color: var(--accent); }
 
 .body { display: grid; grid-template-columns: 340px 1fr; min-height: 0; }
 .side { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
@@ -216,7 +217,6 @@ table.data tr.active td { background: var(--panel2); }
   @media (max-width: 480px) { .toolbar .brand { display: none; } }
   .toolbar .device-info, .toolbar .theme-select { display: none; }
   .toolbar .spacer { display: none; }
-  .progress { flex: 1 1 100%; width: auto; order: 10; }
 
   .main { overflow: visible; }
   .charts { padding: 6px; gap: 6px; min-height: 0; }

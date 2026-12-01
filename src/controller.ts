@@ -8,7 +8,7 @@ import { MockLink } from "./lib/mock";
 import { SerialLink, UsbLink, type LinkBase } from "./lib/links";
 import { DATA_MODE, USB_IDS, USB_FILTERS } from "./lib/protocol";
 import { C, type Complex } from "./lib/complex";
-import { applyCalibration, computeErrorTerms, parseCal, serializeCal, serializeLibreVnaCalkit, type CalData, type Standard } from "./lib/calibration";
+import { applyCalibration, calInterpolates, computeErrorTerms, parseCal, serializeCal, serializeLibreVnaCalkit, type CalData, type Standard } from "./lib/calibration";
 import { FORMAT_BY_ID, traceValues } from "./lib/formats";
 import { nearestIndex, search, portExtensionMeasure } from "./lib/analysis";
 import { parseTouchstone, writeCsv, writeTouchstone } from "./lib/touchstone";
@@ -445,7 +445,9 @@ export function recompute() {
   const s = get();
   const terms = s.calEnabled && !s.deviceCal ? s.terms : null;
   const data = s.raw.length ? applyCalibration(s.raw, terms, s.correction) : [];
-  set({ data });
+  // The badge shows whether the applied terms come from an exact grid or had to be interpolated.
+  const calInterp = !!terms && s.raw.length > 0 && calInterpolates(s.raw, terms);
+  set({ data, calInterp });
   updateMarkers();
 }
 

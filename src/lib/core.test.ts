@@ -3,7 +3,7 @@ import { C, type Complex } from "./complex";
 import { LiteVNA, planSegments, type SweepPoint } from "./litevna";
 import { MockLink, dutS } from "./mock";
 import { fifoChecksum, REG, DATA_MODE } from "./protocol";
-import { applyCalibration, computeErrorTerms, IDEAL_KIT, kitGamma, parseCal, serializeCal, solveSOLGeneral, type CalData, type CalKit } from "./calibration";
+import { applyCalibration, calInterpolates, computeErrorTerms, IDEAL_KIT, kitGamma, parseCal, serializeCal, solveSOLGeneral, type CalData, type CalKit } from "./calibration";
 import { formatValue, groupDelay, impedance, swr, traceValues } from "./formats";
 import { parseTouchstone, writeCsv, writeTouchstone } from "./touchstone";
 import { cableAnalysis, crystalAnalysis, filterAnalysis, lcMatch, resonances, search, swrBandwidth } from "./analysis";
@@ -278,5 +278,30 @@ describe("file DUT through the driver", () => {
     const data = await vna.sweep(S, E, N);
     const err = Math.max(...data.map((p) => C.abs(C.sub(p.s11, g))));
     expect(err).toBeLessThan(0.01);
+  });
+});
+
+describe("zero span (CW)", () => {
+  it("plans every point on the CW frequency", () => {
+    const segs = planSegments(10e6, 900e6, 201, "cw", 435e6);
+    expect(segs).toEqual([{ start: 435e6, stop: 435e6, points: 201 }]);
+  });
+});
+
+describe("calibration interpolation", () => {
+  const raw: SweepPoint[] = [
+    { f: 100e6, s11: [0, 0], s21: [0, 0] },
+    { f: 200e6, s11: [0, 0], s21: [0, 0] },
+  ];
+  const terms = (freqs: number[]) => ({ freqs } as unknown as Parameters<typeof calInterpolates>[1]);
+  it("is false when the sweep grid matches the calibration", () => {
+    expect(calInterpolates(raw, terms([100e6, 200e6]))).toBe(false);
+  });
+  it("is true when the sweep grid moved", () => {
+    expect(calInterpolates(raw, terms([100e6, 150e6]))).toBe(true);
+    expect(calInterpolates(raw, terms([100e6]))).toBe(true);
+  });
+  it("is false without error terms", () => {
+    expect(calInterpolates(raw, null)).toBe(false);
   });
 });

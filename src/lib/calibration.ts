@@ -242,8 +242,15 @@ export interface Correction {
 export const NO_CORRECTION: Correction = { s11Delay: 0, s21Delay: 0, s21OffsetDb: 0, s11DcLossDb: 0, s11LossDb: 0, s11LossFreq: 0 };
 
 /** Apply error terms (interpolated when the sweep differs from the cal grid) and electrical delay. */
+/** True when the error terms have to be interpolated onto these sweep points (different grid). */
+export function calInterpolates(raw: SweepPoint[], terms: ErrorTerms | null): boolean {
+  if (!terms) return false;
+  const freqs = terms.freqs;
+  return !(freqs.length === raw.length && raw.every((p, i) => Math.abs(p.f - freqs[i]) < 1));
+}
+
 export function applyCalibration(raw: SweepPoint[], terms: ErrorTerms | null, corr: Correction = NO_CORRECTION): SweepPoint[] {
-  const same = !!terms && terms.freqs.length === raw.length && raw.every((p, i) => Math.abs(p.f - terms.freqs[i]) < 1);
+  const same = !!terms && !calInterpolates(raw, terms);
   const freqs = terms?.freqs ?? [];
   const h = { i: 0 };
   const off = Math.pow(10, corr.s21OffsetDb / 20);

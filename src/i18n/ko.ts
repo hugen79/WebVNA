@@ -515,4 +515,8 @@ export const KO: Record<string, string> = {
   "Imported file": "가져온 파일",
   "Import .s1p / .s2p…": ".s1p / .s2p 가져오기…",
   "To show a Touchstone file as a trace instead of a reference: disconnect the device on the Device tab, connect the Simulator and import the file there (the sweep then matches the file).": "Touchstone 파일을 참조가 아닌 트레이스로 표시하려면: 장치 탭에서 장치 연결을 해제하고 시뮬레이터에 연결한 뒤 그곳에서 파일을 가져오세요. 스윕 범위는 파일에 맞춰집니다.",
+  "Not calibrated": "미보정",
+  "Interpolated cal": "보간 보정",
+  "The sweep points differ from the calibration, so the error terms are interpolated.": "스윕 포인트가 보정 때와 달라 오차 항을 보간했습니다.",
+  "The device's own calibration is used; its points cannot be checked against this sweep.": "장치 내부 보정을 사용합니다. 보정 포인트가 이 스윕과 일치하는지 확인할 수 없습니다.",
 };

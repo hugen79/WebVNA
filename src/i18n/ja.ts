@@ -515,4 +515,8 @@ export const JA: Record<string, string> = {
   "Imported file": "読み込んだファイル",
   "Import .s1p / .s2p…": ".s1p / .s2p を読み込む…",
   "To show a Touchstone file as a trace instead of a reference: disconnect the device on the Device tab, connect the Simulator and import the file there (the sweep then matches the file).": "Touchstone ファイルを参照ではなくトレースとして表示するには：「デバイス」タブでデバイスを切断し、「シミュレータ」に接続してそこでファイルを読み込んでください（スイープ範囲はファイルに合わせて設定されます）。",
+  "Not calibrated": "未校正",
+  "Interpolated cal": "補間校正",
+  "The sweep points differ from the calibration, so the error terms are interpolated.": "スイープ点が校正時と異なるため、誤差項を補間しています。",
+  "The device's own calibration is used; its points cannot be checked against this sweep.": "デバイス内部の校正を使用しています。校正点がこのスイープと一致するかは確認できません。",
 };

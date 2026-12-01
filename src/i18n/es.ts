@@ -515,4 +515,8 @@ export const ES: Record<string, string> = {
   "Imported file": "Archivo importado",
   "Import .s1p / .s2p…": "Importar .s1p / .s2p…",
   "To show a Touchstone file as a trace instead of a reference: disconnect the device on the Device tab, connect the Simulator and import the file there (the sweep then matches the file).": "Para ver un archivo Touchstone como curva en lugar de referencia: desconecta el dispositivo en la pestaña Dispositivo, conecta el Simulador e importa el archivo allí (el barrido se ajusta al archivo).",
+  "Not calibrated": "Sin calibrar",
+  "Interpolated cal": "Cal. interpolada",
+  "The sweep points differ from the calibration, so the error terms are interpolated.": "Los puntos del barrido difieren de la calibración, así que los términos de error se interpolan.",
+  "The device's own calibration is used; its points cannot be checked against this sweep.": "Se usa la calibración interna del dispositivo; no se puede comprobar si sus puntos coinciden con este barrido.",
 };

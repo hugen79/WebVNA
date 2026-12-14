@@ -569,4 +569,5 @@ export const RU: Record<string, string> = {
   "Thru loss (GΩ/s)": "Потери перехода (GΩ/с)",
   "Device calibration switched off: the app calibration needs raw data.": "Калибровка устройства отключена: калибровке приложения нужны необработанные данные.",
   "The device calibration is on, so the app calibration is not applied.": "Калибровка устройства включена, поэтому калибровка приложения не применяется.",
+  "User manual": "Руководство пользователя",
 };

@@ -569,4 +569,5 @@ export const ZH: Record<string, string> = {
   "Thru loss (GΩ/s)": "直通损耗 (GΩ/s)",
   "Device calibration switched off: the app calibration needs raw data.": "已关闭设备校准：应用校准需要未校准的原始数据。",
   "The device calibration is on, so the app calibration is not applied.": "设备校准已开启，因此应用校准不会生效。",
+  "User manual": "使用说明",
 };

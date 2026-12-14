@@ -569,4 +569,5 @@ export const KO: Record<string, string> = {
   "Thru loss (GΩ/s)": "스루 손실 (GΩ/s)",
   "Device calibration switched off: the app calibration needs raw data.": "기기 보정을 껐습니다: 앱 보정에는 원시 데이터가 필요합니다.",
   "The device calibration is on, so the app calibration is not applied.": "기기 보정이 켜져 있어 앱 보정이 적용되지 않습니다.",
+  "User manual": "사용 설명서",
 };

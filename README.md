@@ -50,6 +50,7 @@ A summary of the differences from upstream. Everything not listed here behaves a
 ### Interface
 
 - **Twelve interface languages.** Full Chinese, Spanish, French, Portuguese, Russian, Japanese, Korean, German, Polish, Dutch and Ukrainian translations (the complete string set) next to English. Dictionaries load on demand — Chinese ships with the bundle, every other language is a 10 KB chunk fetched when it is selected. The first run follows the browser's language and falls back to English; an explicit choice in the selector persists (`Auto` returns to browser detection).
+- **Multi-language user manual.** A standalone guide at `/help/` in all twelve languages, opened from the help link in the WebVNA logo dialog.
 - **Overlay chart.** A per-chart kind that draws the rectangular grid and the Smith/polar grid in *one* chart: the rectangular layer keeps marker dragging, Shift-drag zoom and the scale tools, the Smith circle is inscribed in the same plot area and is pointer-transparent.
 - **Chart layouts.** Eight arrangements — single, left-right, top-bottom, four three-chart layouts and a 2×2 grid — plus the overlay kind above; one chart can be maximised, and the marker/analysis readout can be expanded on its own.
 - **Limit test** (E5071C style). Upper and/or lower limit lines per trace, with a floating PASS/FAIL result and the failing point count; a single point is a flat line, two or more give a sloped line.
@@ -65,7 +66,7 @@ A summary of the differences from upstream. Everything not listed here behaves a
 ### Packaging
 
 - **Windows desktop build** (`packaging/`): a single-file launcher and an Electron build (`WEBVNA_SMOKE=1` self-check, log in `%APPDATA%\webvna-desktop\startup.log`).
-- Version **1.1.0**, shown in the About dialog.
+- Version **1.2.0**, shown in the About dialog.
 
 ## Features
 

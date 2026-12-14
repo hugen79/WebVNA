@@ -569,4 +569,5 @@ export const FR: Record<string, string> = {
   "Thru loss (GΩ/s)": "Perte thru (GΩ/s)",
   "Device calibration switched off: the app calibration needs raw data.": "Calibration de l'appareil désactivée : la calibration de l'application nécessite des données brutes.",
   "The device calibration is on, so the app calibration is not applied.": "La calibration de l'appareil est active, la calibration de l'application n'est donc pas appliquée.",
+  "User manual": "Mode d'emploi",
 };

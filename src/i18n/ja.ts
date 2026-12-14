@@ -569,4 +569,5 @@ export const JA: Record<string, string> = {
   "Thru loss (GΩ/s)": "スルー損失 (GΩ/s)",
   "Device calibration switched off: the app calibration needs raw data.": "デバイス校正をオフにしました: アプリ校正には生データが必要です。",
   "The device calibration is on, so the app calibration is not applied.": "デバイス校正が有効なため、アプリ校正は適用されません。",
+  "User manual": "取扱説明書",
 };

@@ -569,4 +569,5 @@ export const UK: Record<string, string> = {
   "Thru loss (GΩ/s)": "Втрати переходу (GΩ/с)",
   "Device calibration switched off: the app calibration needs raw data.": "Калібрування пристрою вимкнено: калібруванню застосунку потрібні необроблені дані.",
   "The device calibration is on, so the app calibration is not applied.": "Калібрування пристрою увімкнено, тому калібрування застосунку не застосовується.",
+  "User manual": "Посібник користувача",
 };

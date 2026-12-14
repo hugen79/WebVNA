@@ -569,4 +569,5 @@ export const NL: Record<string, string> = {
   "Thru loss (GΩ/s)": "Verlies doorgang (GΩ/s)",
   "Device calibration switched off: the app calibration needs raw data.": "Apparaatkalibratie uitgeschakeld: de app-kalibratie heeft ruwe data nodig.",
   "The device calibration is on, so the app calibration is not applied.": "De apparaatkalibratie staat aan, dus de app-kalibratie wordt niet toegepast.",
+  "User manual": "Gebruikershandleiding",
 };

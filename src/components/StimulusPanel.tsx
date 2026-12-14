@@ -16,6 +16,11 @@ const BANDS: [string, number, number, boolean?][] = [
 
 const POINTS = [11, 51, 101, 201, 401, 801, 1001, 1601, 2001, 4001, 10001, 20001, 65535];
 
+/** Clamp and round an entered frequency to the device's supported integer-Hz range. */
+function normalizeHz(value: number, maxHz: number): number {
+  return Math.round(Math.max(MIN_HZ, Math.min(value, maxHz)));
+}
+
 export function StimulusPanel() {
   const s = useStore();
   const t = useT();
@@ -27,7 +32,7 @@ export function StimulusPanel() {
   const apply = (patch: Partial<typeof s>) => { set(patch); restartIfRunning(); };
   const center = (s.start + s.stop) / 2, span = s.stop - s.start;
   const setRange = (a: number, b: number) => {
-    a = Math.max(MIN_HZ, Math.min(a, maxHz)); b = Math.max(MIN_HZ, Math.min(b, maxHz));
+    a = normalizeHz(a, maxHz); b = normalizeHz(b, maxHz);
     if (b < a) [a, b] = [b, a];
     apply({ start: Math.round(a), stop: Math.round(b) });
   };
@@ -37,10 +42,10 @@ export function StimulusPanel() {
     <div>
       <Section title="Frequency">
         <div className="grid2">
-          <Field label="Start"><FreqInput value={s.start} onChange={(v) => setRange(v, Math.max(v, s.stop))} ariaLabel="Start frequency" /></Field>
-          <Field label="Stop"><FreqInput value={s.stop} onChange={(v) => setRange(Math.min(v, s.start), v)} ariaLabel="Stop frequency" /></Field>
-          <Field label="Center"><FreqInput value={center} onChange={(v) => setRange(v - span / 2, v + span / 2)} ariaLabel="Center frequency" /></Field>
-          <Field label="Span"><FreqInput value={span} onChange={(v) => setRange(center - v / 2, center + v / 2)} ariaLabel="Span" /></Field>
+          <Field label="Start"><FreqInput value={s.start} min={MIN_HZ} max={maxHz} onChange={(v) => setRange(v, Math.max(v, s.stop))} ariaLabel="Start frequency" /></Field>
+          <Field label="Stop"><FreqInput value={s.stop} min={MIN_HZ} max={maxHz} onChange={(v) => setRange(Math.min(v, s.start), v)} ariaLabel="Stop frequency" /></Field>
+          <Field label="Center"><FreqInput value={center} min={MIN_HZ} max={maxHz} onChange={(v) => setRange(v - span / 2, v + span / 2)} ariaLabel="Center frequency" /></Field>
+          <Field label="Span"><FreqInput value={span} min={0} max={maxHz - MIN_HZ} onChange={(v) => setRange(center - v / 2, center + v / 2)} ariaLabel="Span" /></Field>
         </div>
         <p className="hint">{t("Type values like 435M, 1.2G or 500k. Step {0}. Range {1} – {2}.", fmtHz(step), fmtHz(MIN_HZ), fmtHz(maxHz))}</p>
         <div className="row">
@@ -68,7 +73,7 @@ export function StimulusPanel() {
           </Field>
         </div>
         {s.sweepMode === "cw" && (
-          <div className="row"><label>{t("CW frequency")}</label><FreqInput value={s.cwFreq} onChange={(v) => apply({ cwFreq: v })} ariaLabel="CW frequency" /></div>
+          <div className="row"><label>{t("CW frequency")}</label><FreqInput value={s.cwFreq} onChange={(v) => apply({ cwFreq: normalizeHz(v, maxHz) })} ariaLabel="CW frequency" /></div>
         )}
         {s.sweepMode === "log" && <p className="hint">{t("The device sweeps linearly; log sweeps are made from short linear segments and take longer.")}</p>}
         {s.points > 1024 && <p className="hint">{t("More than 1024 points are swept in 1024-point segments.")}</p>}

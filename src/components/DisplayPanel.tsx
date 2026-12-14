@@ -1,27 +1,31 @@
-import { useStore, set, updateTrace, setTraceFormat, setTraceChart, setTraceChannel, setChartKind, chartShows, formatAllowed, MEMORY_SLOTS, type MemorySlot, type ChartKind, type Layout3, type ChartLayout } from "../store";
-import { FORMATS, FORMAT_BY_ID, type FormatId } from "../lib/formats";
+import { useMemo } from "react";
+import { useStore, set, updateTrace, setTraceFormat, setTraceChart, setTraceChannel, setChartLayout, formatAllowed, MEMORY_SLOTS, type MemorySlot, type ChartLayout } from "../store";
+import { FORMATS, FORMAT_BY_ID, type Channel, type FormatId } from "../lib/formats";
 import { Check, Num, Section, Select, Field, SIInput } from "./inputs";
 import { storeMemory, clearMemory } from "../controller";
 import { rectSeries } from "../display";
 import type { TdrMode, TdrWindow } from "../lib/tdr";
 import { useT } from "../i18n";
 
-const LAYOUT3_OPTIONS: [Layout3, string][] = [
-  ["top2", "Two on top, one below"],
-  ["top1", "One on top, two below"],
-  ["left2", "Two on the left, one on the right"],
-  ["left1", "One on the left, two on the right"],
+const LAYOUT_OPTIONS: [ChartLayout, string][] = [
+  ["one", "Single chart"],
+  ["lr", "Left-right"], ["tb", "Top-bottom"],
+  ["top2", "Two on top, one below"], ["top1", "One on top, two below"],
+  ["left2", "Two on the left, one on the right"], ["left1", "One on the left, two on the right"],
+  ["grid2", "Four charts, 2 × 2"],
 ];
 
 /** Tiny box diagram for a chart arrangement (used by the layout picker). */
 function LayoutIcon({ kind }: { kind: ChartLayout }) {
   const shapes: Record<ChartLayout, [number, number, number, number][]> = {
+    one: [[0.5, 0.5, 21, 15]],
     lr: [[0.5, 0.5, 9, 15], [12.5, 0.5, 9, 15]],
     tb: [[0.5, 0.5, 21, 6.5], [0.5, 9, 21, 6.5]],
     top2: [[0.5, 0.5, 9, 6.5], [12.5, 0.5, 9, 6.5], [0.5, 9, 21, 6.5]],
     top1: [[0.5, 0.5, 21, 6.5], [0.5, 9, 9, 6.5], [12.5, 9, 9, 6.5]],
     left2: [[0.5, 0.5, 9, 6.5], [0.5, 9, 9, 6.5], [12.5, 0.5, 9, 15]],
     left1: [[0.5, 0.5, 9, 15], [12.5, 0.5, 9, 6.5], [12.5, 9, 9, 6.5]],
+    grid2: [[0.5, 0.5, 9, 6.5], [12.5, 0.5, 9, 6.5], [0.5, 9, 9, 6.5], [12.5, 9, 9, 6.5]],
   };
   return (
     <svg width="24" height="18" viewBox="0 0 22 16" fill="none" stroke="currentColor" strokeWidth={1.2} aria-hidden="true">
@@ -35,7 +39,6 @@ export function DisplayPanel() {
   const tl = useT();
   const t = s.traces[s.activeTrace];
   const fd = FORMAT_BY_ID[t.format];
-  const openCount = s.charts.filter((c) => c.kind !== "off").length;
   const gridSupported = typeof CSS !== "undefined" && typeof CSS.supports === "function" && CSS.supports("display", "grid");
   const autoNow = () => {
     const se = rectSeries(s).series.find((x) => x.traceIndex === s.activeTrace && x.primary);
@@ -43,25 +46,35 @@ export function DisplayPanel() {
   };
 
   // Formats the channel can use (SWR/return loss/mismatch loss are S11-only, gain is S21-only).
-  const formatsForChannel = (ch: "s11" | "s21"): [FormatId, string][] =>
+  const formatsForChannel = (ch: Channel): [FormatId, string][] =>
     FORMATS.filter((f) => formatAllowed(ch, f.id)).map((f) => [f.id, tl(f.label)] as [FormatId, string]);
 
-  // Charts that can display the given format: "off" plus matching slots (C1..C4).
-  const chartOptionsFor = (format: FormatId): [number | "off", string][] => {
-    const out: [number | "off", string][] = [["off", tl("Off")]];
-    s.charts.forEach((c, ci) => { if (chartShows(c.kind, format)) out.push([ci, `C${ci + 1}`]); });
-    return out;
-  };
+  const chartOptions: [number | "off", string][] = [["off", tl("Off")]];
+  s.charts.forEach((c, ci) => { if (c.kind !== "off") chartOptions.push([ci, `C${ci + 1}`]); });
+  const hasReverse = useMemo(
+    () => s.activeFamily === "librevna" || s.data.some((point) => point.s12 || point.s22)
+      || s.refs.some((ref) => ref.data.some((point) => point.s12 || point.s22)),
+    [s.activeFamily, s.data, s.refs],
+  );
+  const channelOptions: [Channel, string][] = hasReverse
+    ? [["s11", "S11"], ["s21", "S21"], ["s12", "S12"], ["s22", "S22"]]
+    : [["s11", "S11"], ["s21", "S21"]];
 
   return (
     <div>
+      {gridSupported && <Section title="Layout">
+        <div className="row layout-row">
+          <Select value={s.chartLayout} options={LAYOUT_OPTIONS} onChange={setChartLayout} ariaLabel="Layout" />
+          <LayoutIcon kind={s.chartLayout} />
+        </div>
+      </Section>}
       <Section title="Traces">
         {s.traces.map((tr, i) => (
           <div key={i} className="row trace-row" style={{ background: i === s.activeTrace ? "var(--panel2)" : undefined, borderRadius: 6, padding: "2px 4px" }}>
             <button className={"small" + (i === s.activeTrace ? " on" : "")} onClick={() => set({ activeTrace: i })}>TR{i + 1}</button>
-            <Select value={tr.channel} options={[["s11", "S11"], ["s21", "S21"]]} onChange={(v) => setTraceChannel(i, v)} ariaLabel={tl("Trace {0} channel", i + 1)} />
+            <Select value={tr.channel} options={channelOptions.some(([c]) => c === tr.channel) ? channelOptions : [...channelOptions, [tr.channel, tr.channel.toUpperCase()] as [Channel, string]]} onChange={(v) => setTraceChannel(i, v)} ariaLabel={tl("Trace {0} channel", i + 1)} />
             <Select className="fmt" value={tr.format} options={formatsForChannel(tr.channel)} onChange={(v) => setTraceFormat(i, v)} ariaLabel={tl("Trace {0} format", i + 1)} />
-            <Select value={(tr.chart != null && chartShows(s.charts[tr.chart]?.kind, tr.format) ? tr.chart : "off") as number | "off"} options={chartOptionsFor(tr.format)} onChange={(v) => setTraceChart(i, v === "off" ? null : v)} ariaLabel={tl("Trace {0} chart", i + 1)} />
+            <Select value={tr.chart ?? "off"} options={chartOptions} onChange={(v) => setTraceChart(i, v === "off" ? null : v)} ariaLabel={tl("Trace {0} chart", i + 1)} />
             <input type="color" value={tr.color} onChange={(e) => updateTrace(i, { color: e.target.value })} aria-label={tl("Trace {0} colour", i + 1)} />
           </div>
         ))}
@@ -136,34 +149,6 @@ export function DisplayPanel() {
         <p className="hint">{tl("Low-pass modes need a sweep that starts near 0 Hz with evenly spaced points (e.g. 50 kHz – 1 GHz); the data is resampled onto a harmonic grid.")}</p>
       </Section>
 
-      <Section title="Charts">
-        {s.charts.map((c, i) => (
-          <div key={i} className="row">
-            <label>{tl("Chart {0}", i + 1)}</label>
-            <Select value={c.kind} options={[["off", tl("Off")], ["rect", tl("Rectangular")], ["smith", tl("Smith / polar")], ["both", tl("Rectangular + Smith (overlay)")]] as [ChartKind, string][]}
-              onChange={(v) => setChartKind(i, v)} ariaLabel={tl("Chart {0} type", i + 1)} />
-          </div>
-        ))}
-        {gridSupported && openCount === 2 && (
-          <div className="row">
-            <label>{tl("Layout")}</label>
-            <div className="layout-picker">
-              <button type="button" className={"layout-btn" + (s.layout2 === "lr" ? " on" : "")} onClick={() => set({ layout2: "lr" })} title={tl("Left-right")} aria-label={tl("Left-right")}><LayoutIcon kind="lr" /></button>
-              <button type="button" className={"layout-btn" + (s.layout2 === "tb" ? " on" : "")} onClick={() => set({ layout2: "tb" })} title={tl("Top-bottom")} aria-label={tl("Top-bottom")}><LayoutIcon kind="tb" /></button>
-            </div>
-          </div>
-        )}
-        {gridSupported && openCount === 3 && (
-          <div className="row">
-            <label>{tl("Layout")}</label>
-            <div className="layout-picker">
-              {LAYOUT3_OPTIONS.map(([k, label]) => (
-                <button key={k} type="button" className={"layout-btn" + (s.layout3 === k ? " on" : "")} onClick={() => set({ layout3: k })} title={tl(label)} aria-label={tl(label)}><LayoutIcon kind={k} /></button>
-              ))}
-            </div>
-          </div>
-        )}
-      </Section>
     </div>
   );
 }

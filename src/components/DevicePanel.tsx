@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { useStore, set, log } from "../store";
-import { Check, Section, Select } from "./inputs";
+import { Check, Section, Select, SIInput } from "./inputs";
+import { libreVnaInfo, setLibreIfbw, setLibrePower, hasWebUsb } from "../controller";
 import { setIfAverage, setPower, setNanoPower, setNanoIfbw, nanoIfbwChoices, setChannelsMode, readVbat, syncClock, screenshot, setSimDut, setSimFile, isSimulator, isNanoVNA, getStats, download, reconnectKnown, hasWebSerial } from "../controller";
 import { DUTS } from "../lib/mock";
 import { parseTouchstone } from "../lib/touchstone";
@@ -12,6 +13,7 @@ export function DevicePanel() {
   const t = useT();
   const connected = s.status === "connected";
   const stats = getStats();
+  const libre = libreVnaInfo();
   const simFileInput = useRef<HTMLInputElement>(null);
 
   /** Import an .s1p/.s2p as the simulated DUT. Points are capped so the settings still fit in localStorage. */
@@ -24,7 +26,9 @@ export function DevicePanel() {
       const pts = [...parsed.data].sort((a, b) => a.f - b.f);
       const step = Math.max(1, Math.ceil(pts.length / 4000));
       const keep = pts.filter((_, i) => i % step === 0 || i === pts.length - 1);
-      setSimFile({ name: file.name, f: keep.map((p) => p.f), s11: keep.map((p) => p.s11), s21: keep.map((p) => p.s21) });
+      const full = !parsed.legacyForwardOnly && keep.every((p) => p.s12 && p.s22);
+      await setSimFile({ name: file.name, f: keep.map((p) => p.f), s11: keep.map((p) => p.s11), s21: keep.map((p) => p.s21),
+        ...(full ? { s12: keep.map((p) => p.s12!), s22: keep.map((p) => p.s22!) } : {}) });
     } catch (err) {
       log(tr("Import {0}: {1}", file.name, err instanceof Error ? err.message : String(err)), "error");
     }
@@ -43,7 +47,8 @@ export function DevicePanel() {
             <span>{t("Protocol")}</span><span>{s.info.protocol}</span>
             <span>{t("Max points")}</span><span>{s.info.maxPoints}</span>
             <span>{t("Serial")}</span><span style={{ fontFamily: "monospace", fontSize: 11 }}>{s.serial || "—"}</span>
-            <span>{t("Battery")}</span><span>{s.vbat != null ? `${s.vbat.toFixed(3)} V` : "—"}</span>
+            {libre ? <><span>{t("Temperature")}</span><span>{libre.temperature != null ? `${libre.temperature} °C` : "—"}</span></>
+              : <><span>{t("Battery")}</span><span>{s.vbat != null ? `${s.vbat.toFixed(3)} V` : "—"}</span></>}
             <span>{t("Link")}</span><span>{s.linkKind}</span>
             {stats && <><span>{t("Records")}</span><span>{isNanoVNA() ? String(stats.records) : t("{0} ({1} bad checksum)", stats.records, stats.badChecksum)}</span></>}
             {stats && stats.lastSweepMs > 0 && <><span>{t("Last sweep")}</span><span>{(stats.lastSweepMs / 1000).toFixed(2)} s</span></>}
@@ -51,13 +56,15 @@ export function DevicePanel() {
         ) : (
           <>
             <p className="hint">{t("Not connected. Close NanoVNA-App / NanoVNA-Saver first: only one program can open the port.")}</p>
-            {hasWebSerial() && <button onClick={() => reconnectKnown()}>{t("Reconnect to a known device")}</button>}
+            {(hasWebSerial() || hasWebUsb()) && <button onClick={() => reconnectKnown()}>{t("Reconnect to a known device")}</button>}
           </>
         )}
         <div className="row" style={{ marginTop: 6 }}>
-          <button disabled={!connected} onClick={() => readVbat()}>{t("Read battery")}</button>
-          <button disabled={!connected} onClick={() => syncClock()}>{t("Set clock")}</button>
-          <button disabled={!connected} onClick={() => screenshot()}>{t("Screenshot")}</button>
+          {libre ? (!isSimulator() && <button onClick={() => set({ bootloader: true })}>{t("Firmware update")}</button>) : <>
+            <button disabled={!connected} onClick={() => readVbat()}>{t("Read battery")}</button>
+            <button disabled={!connected} onClick={() => syncClock()}>{t("Set clock")}</button>
+            <button disabled={!connected} onClick={() => screenshot()}>{t("Screenshot")}</button>
+          </>}
         </div>
         {(!connected || isNanoVNA()) && (
           <div className="row" style={{ marginTop: 6 }}>
@@ -67,7 +74,12 @@ export function DevicePanel() {
       </Section>
 
       <Section title="Instrument">
-        {isNanoVNA() ? (
+        {libre ? (
+          <>
+            <div className="row"><label>{t("IF bandwidth")}</label><SIInput value={s.libreIfbw} unit="Hz" ariaLabel="IF bandwidth" onChange={(v) => void setLibreIfbw(v)} /></div>
+            <div className="row"><label>{t("Power")} (dBm)</label><SIInput value={s.librePower} ariaLabel="Output power" onChange={(v) => void setLibrePower(v)} /></div>
+          </>
+        ) : isNanoVNA() ? (
           <>
             <div className="row">
               <label>{t("Power")}</label>

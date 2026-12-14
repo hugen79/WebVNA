@@ -200,6 +200,7 @@ export function RectChart({ chartIndex, onMarkers, layer = false }: { chartIndex
           ctx.fillStyle = act ? se.color : cssVar("--chart-bg");
           ctx.strokeStyle = se.color; ctx.lineWidth = 1.2;
           ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 6, y - 10); ctx.lineTo(x + 6, y - 10); ctx.closePath(); ctx.fill(); ctx.stroke();
+          // The label sits inside the triangle: invert it against whichever fill was just used.
           ctx.fillStyle = act ? cssVar("--chart-bg") : se.color; ctx.textAlign = "center"; ctx.font = "bold 9px system-ui";
           ctx.fillText(deltaRef === mi ? "Δ" : String(mi + 1), x, y - 6.5);
           ctx.font = "11px system-ui, sans-serif";

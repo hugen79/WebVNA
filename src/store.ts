@@ -11,6 +11,7 @@ import type { Dut, SimFile } from "./lib/mock";
 import type { Complex } from "./lib/complex";
 import type { SmithReadout } from "./display";
 import type { Lang } from "./i18n";
+import { familyForModel, type DeviceFamily } from "./profiles";
 
 export type ConnStatus = "disconnected" | "connecting" | "connected";
 export type SweepMode = "linear" | "log" | "cw";
@@ -28,7 +29,8 @@ export const CHART_COUNT = 4;
 export type Layout2 = "lr" | "tb";
 /** Three-chart arrangements: two-on-top, one-on-top, two-left, one-left. */
 export type Layout3 = "top2" | "top1" | "left2" | "left1";
-export type ChartLayout = Layout2 | Layout3;
+export type Layout4 = "grid2";
+export type ChartLayout = "one" | Layout2 | Layout3 | Layout4;
 
 /** A point on a limit line (stimulus in Hz, response in the trace's format units). */
 export interface LimitPoint { f: number; value: number }
@@ -79,12 +81,19 @@ export interface CalWork {
   freqs: number[] | null;
   meas: Partial<Record<Standard, Complex[]>>;
   thru11: Complex[] | null;
+  full?: Partial<Record<Standard | "open2" | "short2" | "load2", import("./lib/calibration12").FourPoint[]>>;
 }
 
 export interface State {
   lang: Lang;
   /** Follow the browser's language instead of reusing the stored one (cleared by an explicit choice). */
   langAuto: boolean;
+  /** Most recently attached recognized hardware family. */
+  lastFamily: DeviceFamily | null;
+  /** Currently active family; settings are switched from this profile on device attach. */
+  activeFamily: DeviceFamily | null;
+  /** Family-specific instrument and stimulus configuration, excluding shared UI preferences. */
+  familySettings: Partial<Record<DeviceFamily, Partial<Pick<State, "start" | "stop" | "points" | "sweepMode" | "cwFreq" | "swAverage" | "ifAverage" | "nanoIfbw" | "powerHf" | "powerLf" | "power" | "channelsMode" | "deviceCal" | "kit" | "enhancedResponse" | "correction" | "calEnabled">>>>;
   // connection
   status: ConnStatus;
   linkKind: string;
@@ -111,6 +120,12 @@ export interface State {
   ifAverage: number;
   /** nanoVNA only: IF bandwidth in Hz (firmware `bandwidth` command). */
   nanoIfbw: number;
+  /** LibreVNA IF bandwidth in Hz. */
+  libreIfbw: number;
+  /** LibreVNA source power in dBm. */
+  librePower: number;
+  /** LibreVNA source temperature in °C (not persisted). */
+  libreTemperature: number | null;
   powerHf: number;
   powerLf: number;
   power: number;
@@ -153,6 +168,10 @@ export interface State {
   layout2: Layout2;
   /** Preferred layout when 3 charts are open. */
   layout3: Layout3;
+  /** Selected chart layout; selecting it also sets the visible chart count. */
+  chartLayout: ChartLayout;
+  /** Preferred layout when 4 charts are open, retained for migration compatibility. */
+  layout4: Layout4;
   showLog: boolean;
   measure: MeasureMode;
   measureVf: number;
@@ -183,23 +202,40 @@ const defaultMarkers = (): Marker[] =>
   Array.from({ length: MARKER_COUNT }, (_, i) => ({ enabled: i === 0, f: 0, trace: 0, tracking: i === 0 ? "min" : null }));
 
 export const initialState: State = {
-  lang: "en", langAuto: true,
+  lang: "en", langAuto: true, lastFamily: null, activeFamily: null, familySettings: {},
   status: "disconnected", linkKind: "", offerUsb: false, bootloader: false, flashing: false, flashProgress: 0, dfuOpen: false, aboutOpen: false, ecalOpen: false, info: null, serial: "", vbat: null, simDut: "antenna", simFile: null,
-  start: 10e6, stop: 900e6, points: 201, sweepMode: "linear", cwFreq: 435e6, swAverage: 1, ifAverage: 1, nanoIfbw: 1000, powerHf: 3, powerLf: 1, power: 255, channelsMode: 0, deviceCal: false,
+  start: 10e6, stop: 900e6, points: 201, sweepMode: "linear", cwFreq: 435e6, swAverage: 1, ifAverage: 1, nanoIfbw: 1000, libreIfbw: 1000, librePower: -10, libreTemperature: null, powerHf: 3, powerLf: 1, power: 255, channelsMode: 0, deviceCal: false,
   running: false, continuous: false, progress: 0, sweepCount: 0, lastSweepMs: 0, raw: [], data: [], frozen: false,
   calWork: { freqs: null, meas: {}, thru11: null }, cal: null, terms: null, calInterp: false, calEnabled: true, kit: IDEAL_KIT, enhancedResponse: false, correction: NO_CORRECTION,
   traces: defaultTraces(), activeTrace: 0, memories: {}, refs: [], markers: defaultMarkers(), activeMarker: 0, deltaRef: null,
-  tdr: DEFAULT_TDR, smithAdmittance: false, smithReadout: "rlc", charts: defaultCharts(), maximizedChart: null, layout2: "lr", layout3: "top2", showLog: false, measure: "off", measureVf: 0.66,
+  tdr: DEFAULT_TDR, smithAdmittance: false, smithReadout: "rlc", charts: defaultCharts(), maximizedChart: null, layout2: "lr", layout3: "top2", layout4: "grid2", chartLayout: "lr", showLog: false, measure: "off", measureVf: 0.66,
   limit: { enabled: false, trace: 0, upper: [], lower: [] },
   log: [], commsMonitor: false, autoSave: false, autoSaveName: "sweep", screenshot: null,
 };
 
 /** Keys persisted to localStorage (user settings, not data). */
-const PERSIST: (keyof State)[] = [
-  "start", "stop", "points", "sweepMode", "cwFreq", "swAverage", "ifAverage", "nanoIfbw", "powerHf", "powerLf", "power", "channelsMode", "deviceCal",
-  "kit", "enhancedResponse", "correction", "traces", "activeTrace", "markers", "activeMarker", "deltaRef", "tdr", "smithAdmittance", "smithReadout", "charts", "layout2", "layout3", "showLog", "measure", "measureVf", "simDut", "simFile", "commsMonitor",
-  "calEnabled", "autoSaveName", "lang", "langAuto", "limit",
-];
+const FAMILY_KEYS = ["start", "stop", "points", "sweepMode", "cwFreq", "swAverage", "ifAverage", "nanoIfbw", "libreIfbw", "librePower", "powerHf", "powerLf", "power", "channelsMode", "deviceCal", "kit", "enhancedResponse", "correction", "calEnabled", "traces", "activeTrace", "markers", "activeMarker", "deltaRef", "tdr", "smithAdmittance", "smithReadout", "charts", "layout2", "layout3", "layout4", "chartLayout", "measure", "measureVf", "limit"] as const;
+type FamilySettingKey = typeof FAMILY_KEYS[number];
+type FamilySettings = Pick<State, FamilySettingKey>;
+const SHARED_PERSIST: (keyof State)[] = ["showLog", "simDut", "simFile", "commsMonitor", "autoSaveName", "lang", "langAuto"];
+const PERSIST: (keyof State)[] = [...FAMILY_KEYS, ...SHARED_PERSIST, "lastFamily", "familySettings"];
+
+function familySnapshot(s: Partial<State>): Partial<FamilySettings> {
+  return Object.fromEntries(FAMILY_KEYS.filter((key) => key in s).map((key) => [key, s[key]]));
+}
+
+function familyDefaults(family: DeviceFamily): FamilySettings {
+  // Each family gets its own copies: sharing object references across profiles would let one
+  // family's kit/traces leak into another through any in-place mutation.
+  const defaults = structuredClone(familySnapshot(initialState)) as FamilySettings;
+  if (family === "nanovna") return { ...defaults, start: 100e3 };
+  if (family === "litevna") return { ...defaults, stop: 6.3e9 };
+  const traces = defaultTraces();
+  traces[4] = newTrace("s12", "logmag", TRACE_COLORS[4], 0);
+  traces[5] = newTrace("s22", "logmag", TRACE_COLORS[5], 0);
+  traces[6] = newTrace("s22", "smith", TRACE_COLORS[6], 1);
+  return { ...defaults, stop: 6e9, traces };
+}
 const STORAGE_KEY = "webvna.settings.v1";
 
 function migrateCharts(o: Record<string, unknown>): ChartSlot[] {
@@ -239,7 +275,9 @@ function loadPersisted(): Partial<State> {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return {};
-    o = JSON.parse(raw) as Record<string, unknown>;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    o = parsed as Record<string, unknown>;
   } catch { return {}; }
   const out: Partial<State> = {};
   // Charts/traces are migrated in isolation: one corrupt entry must not discard every other setting.
@@ -257,14 +295,59 @@ function loadPersisted(): Partial<State> {
     }
     if (out.traces && typeof out.activeTrace === "number") out.activeTrace = Math.max(0, Math.min(out.activeTrace, out.traces.length - 1));
   } catch { /* keep default traces */ }
-  for (const k of PERSIST) {
+  for (const k of SHARED_PERSIST) {
     if (k === "charts" || k === "traces") continue;
     if (k in o) {
-      // Fill in any new correction fields that older saved settings don't have.
       if (k === "correction") out.correction = { ...NO_CORRECTION, ...((o.correction as Correction) ?? {}) };
       else if (k === "limit") out.limit = { ...initialState.limit, ...((o.limit as LimitTest) ?? {}) };
       else (out as Record<string, unknown>)[k] = o[k];
     }
+  }
+  const activeFamily = familyForModel(typeof o.activeFamily === "string" ? o.activeFamily : null)
+    ?? (o.activeFamily === "litevna" || o.activeFamily === "nanovna" || o.activeFamily === "librevna" ? o.activeFamily : null);
+  const lastFamily = familyForModel(typeof o.lastFamily === "string" ? o.lastFamily : null)
+    ?? (o.lastFamily === "litevna" || o.lastFamily === "nanovna" || o.lastFamily === "librevna" ? o.lastFamily : activeFamily);
+  out.activeFamily = activeFamily;
+  out.lastFamily = lastFamily as DeviceFamily | null;
+  const familySettings: State["familySettings"] = {};
+  if (o.familySettings && typeof o.familySettings === "object") {
+    for (const family of ["litevna", "nanovna", "librevna"] as const) {
+      const profile = (o.familySettings as State["familySettings"])[family];
+      if (profile && typeof profile === "object") familySettings[family] = familySnapshot(profile);
+    }
+  }
+  // Migrate the flat instrument settings into the last family or the legacy LiteVNA profile.
+  const legacy = FAMILY_KEYS.some((key) => key in o);
+  const family = lastFamily ?? "litevna";
+  if (legacy && !familySettings[family]) familySettings[family] = { ...familySnapshot(o), ...familySnapshot(out) };
+  out.familySettings = familySettings;
+  const selected = familySettings[family];
+  if (selected) {
+    // A stored profile bypasses the flat-key migration above, so sanitise its own traces/charts too.
+    const safe: Partial<FamilySettings> = { ...selected };
+    try {
+      if ("traces" in safe) safe.traces = padTraces(migrateTraces(safe.traces));
+      if ("charts" in safe) safe.charts = migrateCharts(safe as unknown as Record<string, unknown>);
+    } catch { delete safe.traces; delete safe.charts; }
+    Object.assign(out, familyDefaults(family), safe);
+    out.activeFamily = family;
+    out.lastFamily = family;
+  } else {
+    // No profile for this family: leaving activeFamily set would make the next family switch
+    // overwrite another family's stored profile with the current defaults.
+    out.activeFamily = null;
+  }
+  out.correction = { ...NO_CORRECTION, ...out.correction };
+  const validLayout = (value: unknown): value is ChartLayout => value === "one" || value === "lr" || value === "tb" || value === "top2" || value === "top1" || value === "left2" || value === "left1" || value === "grid2";
+  if (!validLayout(out.chartLayout)) {
+    // Older releases persisted per-count choices. Recover the widest selected layout, or the
+    // current chart arrangement when those preferences were never saved.
+    const visibleCount = (out.charts ?? initialState.charts).filter((chart) => chart.kind !== "off").length;
+    const oldLayout: ChartLayout | null = visibleCount === 4 && o.layout4 === "grid2" ? "grid2"
+      : visibleCount === 3 && (o.layout3 === "top2" || o.layout3 === "top1" || o.layout3 === "left2" || o.layout3 === "left1") ? o.layout3
+      : visibleCount === 2 && (o.layout2 === "lr" || o.layout2 === "tb") ? o.layout2
+      : visibleCount === 1 ? "one" : null;
+    out.chartLayout = oldLayout ?? (visibleCount === 4 ? "grid2" : visibleCount === 3 ? "top2" : visibleCount === 2 ? "lr" : "one");
   }
   // The simulator's imported DUT: keep it only when the stored shape is usable, and never leave the
   // "file" DUT selected without data.
@@ -279,19 +362,42 @@ function loadPersisted(): Partial<State> {
     if (!usable) delete out.simFile;
   }
   if (out.simDut === "file" && !out.simFile) out.simDut = "antenna";
+  const traces = out.traces ?? initialState.traces;
+  const count = chartCount(out.chartLayout ?? initialState.chartLayout);
+  out.traces = traces.map((trace) => trace.chart != null && trace.chart >= count ? { ...trace, chart: 0 } : trace);
+  out.charts = chartsFor(out.traces, count);
   return out;
 }
 
-export const useStore = create<State>()(() => ({ ...initialState, ...loadPersisted() }));
+// A corrupted settings blob must never keep the app from booting: fall back to the defaults.
+function safePersisted(): Partial<State> {
+  try { return loadPersisted(); } catch { return {}; }
+}
+
+export const useStore = create<State>()(() => ({ ...initialState, ...safePersisted() }));
 
 // Marker tracking rewrites markers[].f on most sweeps; defer those writes so a continuous sweep
 // doesn't hit localStorage every frame. Everything else is saved immediately.
 const TRACKED_KEYS = new Set<keyof State>(["markers", "activeMarker", "deltaRef"]);
 let slowTimer: ReturnType<typeof setTimeout> | null = null;
+let mirroring = false;
 
 useStore.subscribe((s, prev) => {
   // Sweep data (raw/data/progress/…) is not persisted: skip those high-frequency updates.
   if (prev && PERSIST.every((k) => s[k] === prev[k])) return;
+  if (prev) {
+    const changedFamilyKeys = FAMILY_KEYS.filter((key) => s[key] !== prev[key]);
+    if (changedFamilyKeys.length && s.activeFamily) {
+      const familySettings = { ...s.familySettings, [s.activeFamily]: { ...s.familySettings[s.activeFamily] } };
+      for (const key of changedFamilyKeys) (familySettings[s.activeFamily] as Record<string, unknown>)[key] = s[key];
+      if (familySettings !== s.familySettings) {
+        // The mirror write re-enters this subscriber; don't let it serialise the settings twice.
+        mirroring = true;
+        try { set({ familySettings }); } finally { mirroring = false; }
+      }
+    }
+  }
+  if (mirroring) return;
   const onlyTracked = PERSIST.every((k) => TRACKED_KEYS.has(k) || s[k] === prev[k]);
   if (onlyTracked) {
     if (!slowTimer) slowTimer = setTimeout(() => { slowTimer = null; saveNow(); }, 1500);
@@ -324,19 +430,30 @@ export function log(msg: string, level: LogEntry["level"] = "info") {
   set((s) => ({ log: [...s.log.slice(-499), { t: Date.now(), msg, level }] }));
 }
 
+function chartCount(layout: ChartLayout): number {
+  return layout === "one" ? 1 : layout === "lr" || layout === "tb" ? 2 : layout === "grid2" ? 4 : 3;
+}
+
+function chartsFor(traces: Trace[], count: number): ChartSlot[] {
+  return Array.from({ length: CHART_COUNT }, (_, i) => {
+    if (i >= count) return { kind: "off" };
+    const assigned = traces.filter((t) => t.chart === i);
+    const circular = assigned.some((t) => FORMAT_BY_ID[t.format]?.circular);
+    const rectangular = assigned.some((t) => !FORMAT_BY_ID[t.format]?.circular);
+    return { kind: circular ? rectangular ? "both" : "smith" : "rect" };
+  });
+}
+
 export function updateTrace(i: number, patch: Partial<Trace>) {
-  set((s) => ({ traces: s.traces.map((t, k) => (k === i ? { ...t, ...patch } : t)) }));
+  set((s) => {
+    const traces = s.traces.map((t, k) => k === i ? { ...t, ...patch } : t);
+    const charts = patch.chart !== undefined || patch.format !== undefined ? chartsFor(traces, chartCount(s.chartLayout)) : s.charts;
+    return { traces, charts };
+  });
 }
 
 export function updateMarker(i: number, patch: Partial<Marker>) {
   set((s) => ({ markers: s.markers.map((m, k) => (k === i ? { ...m, ...patch } : m)) }));
-}
-
-/** Format forced to be compatible with a chart kind (used when a chart's kind changes). */
-function compatFormat(kind: ChartKind | undefined, format: FormatId): FormatId {
-  if (kind === "smith" && !FORMAT_BY_ID[format].circular) return "smith";
-  if (kind === "rect" && FORMAT_BY_ID[format].circular) return "logmag";
-  return format;
 }
 
 /** True when a chart kind can display a format ("both" shows the rectangular and the Smith grid). */
@@ -347,19 +464,13 @@ export function chartShows(kind: ChartKind | undefined, format: FormatId): boole
   return kind === "smith" ? !!def.circular : kind === "rect" ? !def.circular : false;
 }
 
-/** First open chart that can display `format`, or null. */
-function compatibleChart(charts: ChartSlot[], format: FormatId): number | null {
-  const idx = charts.findIndex((c) => chartShows(c.kind, format));
-  return idx >= 0 ? idx : null;
-}
-
 /** Formats that only make sense for one channel. */
 const S11_ONLY_FORMATS: FormatId[] = ["swr", "rl", "mismatch"];
 const S21_ONLY_FORMATS: FormatId[] = ["s21gain"];
 
 /** True when a channel can use a format (SWR/return loss/mismatch loss are S11-only, gain is S21-only). */
 export function formatAllowed(ch: Channel, format: FormatId): boolean {
-  return ch === "s11" ? !S21_ONLY_FORMATS.includes(format) : !S11_ONLY_FORMATS.includes(format);
+  return ch === "s11" || ch === "s22" ? !S21_ONLY_FORMATS.includes(format) : !S11_ONLY_FORMATS.includes(format);
 }
 
 /** Change a trace's channel; a format the channel can't use falls back to LOGMAG. */
@@ -369,19 +480,13 @@ export function setTraceChannel(i: number, channel: Channel) {
   if (!tr) return;
   if (formatAllowed(channel, tr.format)) { updateTrace(i, { channel }); return; }
   const format: FormatId = "logmag";
-  let chart = tr.chart;
-  if (chart != null && !chartShows(s.charts[chart]?.kind, format)) chart = compatibleChart(s.charts, format);
-  updateTrace(i, { channel, format, chart, scale: scaleFor(format) });
+  updateTrace(i, { channel, format, scale: scaleFor(format) });
 }
 
 /** Change a trace's format; when its current chart can't display it, move to the first compatible chart. */
 export function setTraceFormat(i: number, format: FormatId) {
-  const s = get();
-  const tr = s.traces[i];
-  if (!tr) return;
-  let chart = tr.chart;
-  if (chart != null && !chartShows(s.charts[chart]?.kind, format)) chart = compatibleChart(s.charts, format);
-  updateTrace(i, { format, chart, scale: scaleFor(format) });
+  if (!get().traces[i]) return;
+  updateTrace(i, { format, scale: scaleFor(format) });
 }
 
 /** Move a trace to a chart slot (or null to hide it); slots that can't show its format are ignored. */
@@ -389,31 +494,53 @@ export function setTraceChart(i: number, chart: number | null) {
   const s = get();
   const tr = s.traces[i];
   if (!tr) return;
-  if (chart != null && !chartShows(s.charts[chart]?.kind, tr.format)) return;
+  if (chart != null && (chart < 0 || chart >= chartCount(s.chartLayout))) return;
   updateTrace(i, { chart });
 }
 
 /** Change a chart slot's kind; hides its traces when turned off and fixes incompatible formats. */
-export function setChartKind(i: number, kind: ChartKind) {
+export function setChartLayout(layout: ChartLayout) {
   const s = get();
-  const charts = s.charts.map((c, k) => (k === i ? { kind } : c));
-  const traces = s.traces.map((tr) => {
-    if (tr.chart !== i) return tr;
-    if (kind === "off") return { ...tr, chart: null };
-    const f = compatFormat(kind, tr.format);
-    return f !== tr.format ? { ...tr, format: f, scale: scaleFor(f) } : tr;
+  const count = chartCount(layout);
+  const traces = s.traces.map((trace) => {
+    if (trace.chart == null || trace.chart < count) return trace;
+    const compatible = s.charts.slice(0, count).findIndex((chart) => chartShows(chart.kind, trace.format));
+    return { ...trace, chart: compatible >= 0 ? compatible : 0 };
   });
-  const patch: Partial<State> = { charts, traces };
-  if (kind === "off" && s.maximizedChart === i) patch.maximizedChart = null;
+  const patch: Partial<State> = { chartLayout: layout, charts: chartsFor(traces, count), traces };
+  if (layout === "lr" || layout === "tb") patch.layout2 = layout;
+  else if (layout === "top2" || layout === "top1" || layout === "left2" || layout === "left1") patch.layout3 = layout;
+  else if (layout === "grid2") patch.layout4 = layout;
+  if (s.maximizedChart != null && s.maximizedChart >= count) patch.maximizedChart = null;
   set(patch);
 }
 
-export function resetSettings() {
-  try { localStorage.removeItem(STORAGE_KEY); } catch { /* ignore */ }
+export function setFamilySettings(family: DeviceFamily, patch: Partial<Pick<State, FamilySettingKey>>) {
+  set((s) => {
+    const next = { ...s.familySettings, [family]: { ...s.familySettings[family], ...patch } };
+    return { familySettings: next, ...(s.activeFamily === family ? patch : {}) };
+  });
+}
+
+export function activateFamily(family: DeviceFamily) {
   const s = get();
-  // If a LiteVNA is connected, default its stop frequency to the hardware spec 6.3 GHz.
-  const stop = s.info?.model === "LiteVNA" ? 6.3e9 : initialState.stop;
-  set({ ...initialState, lang: s.lang, status: s.status, info: s.info, linkKind: s.linkKind, stop });
+  if (s.activeFamily === family) return;
+  const next = { ...s.familySettings, ...(s.activeFamily ? { [s.activeFamily]: familySnapshot(s) } : {}) };
+  const selected = { ...familyDefaults(family), ...next[family] };
+  selected.correction = { ...NO_CORRECTION, ...selected.correction };
+  set({ ...selected, familySettings: next, activeFamily: family, lastFamily: family,
+    calWork: initialState.calWork, raw: [], data: [], memories: {}, maximizedChart: null });
+}
+
+export function resetSettings() {
+  const s = get();
+  const family = s.activeFamily ?? s.lastFamily;
+  const defaults = family ? familyDefaults(family) : familySnapshot(initialState);
+  const profiles = { ...s.familySettings };
+  if (family) profiles[family] = defaults;
+  set({ ...defaults, familySettings: profiles, simDut: initialState.simDut, simFile: null,
+    autoSaveName: initialState.autoSaveName, commsMonitor: false, showLog: false,
+    calWork: initialState.calWork, cal: null, terms: null, calInterp: false, memories: {}, refs: [], maximizedChart: null });
 }
 
 /** Collect the user-configurable settings (the keys that persist) as a plain object. */

@@ -7,15 +7,30 @@ export abstract class LinkBase {
   closed = false;
   trace: TraceFn | null = null;
   onClose: (() => void) | null = null;
+  // Unconsumed bytes live in buf[head, tail). Keeping a read cursor instead of re-slicing on every
+  // read keeps a burst of small frames linear instead of quadratic in the buffered size.
   private buf = new Uint8Array(0);
+  private head = 0;
+  private tail = 0;
   private waiters: (() => void)[] = [];
 
   push(chunk: Uint8Array): void {
     this.trace?.("rx", chunk);
-    const n = new Uint8Array(this.buf.length + chunk.length);
-    n.set(this.buf);
-    n.set(chunk, this.buf.length);
-    this.buf = n;
+    if (!chunk.length) return;
+    const live = this.tail - this.head;
+    if (this.tail + chunk.length > this.buf.length) {
+      if (live + chunk.length <= this.buf.length) {
+        this.buf.copyWithin(0, this.head, this.tail);
+      } else {
+        const grown = new Uint8Array(Math.max(live + chunk.length, this.buf.length * 2, 4096));
+        grown.set(this.buf.subarray(this.head, this.tail));
+        this.buf = grown;
+      }
+      this.head = 0;
+      this.tail = live;
+    }
+    this.buf.set(chunk, this.tail);
+    this.tail += chunk.length;
     this.wake();
   }
 
@@ -30,23 +45,51 @@ export abstract class LinkBase {
     this.wake();
   }
 
-  flush(): void { this.buf = new Uint8Array(0); }
-  get pending(): number { return this.buf.length; }
+  flush(): void { this.head = 0; this.tail = 0; }
+  get pending(): number { return this.tail - this.head; }
+
+  /** Consume currently buffered bytes without installing a timeout waiter. */
+  readAvailable(max = this.pending): Uint8Array {
+    const n = Math.min(this.pending, Math.max(0, max));
+    if (!n) return new Uint8Array(0);
+    const out = this.buf.slice(this.head, this.head + n);
+    this.head += n;
+    if (this.head === this.tail) { this.head = 0; this.tail = 0; }
+    return out;
+  }
+
+  /** Resolve on the next push / close, or after `ms`. The waiter removes itself either way. */
+  private wait(ms: number): Promise<void> {
+    return new Promise<void>((r) => {
+      const ready = () => { clearTimeout(timer); r(); };
+      const timer = setTimeout(() => {
+        this.waiters = this.waiters.filter((waiter) => waiter !== ready);
+        r();
+      }, ms);
+      this.waiters.push(ready);
+    });
+  }
+
+  /** Wait until at least one byte is buffered, the link closes or the timeout expires. Never consumes. */
+  async waitForData(timeout = 3000): Promise<void> {
+    const t0 = Date.now();
+    while (this.pending === 0) {
+      if (this.closed) return;
+      const left = timeout - (Date.now() - t0);
+      if (left <= 0) return;
+      await this.wait(left);
+    }
+  }
 
   async read(n: number, timeout = 3000): Promise<Uint8Array> {
     const t0 = Date.now();
-    while (this.buf.length < n) {
+    while (this.pending < n) {
       if (this.closed) throw new Error("The device was disconnected.");
       const left = timeout - (Date.now() - t0);
-      if (left <= 0) throw new Error(`No reply from the device (expected ${n} bytes, got ${this.buf.length}).`);
-      await new Promise<void>((r) => {
-        const t = setTimeout(r, left);
-        this.waiters.push(() => { clearTimeout(t); r(); });
-      });
+      if (left <= 0) throw new Error(`No reply from the device (expected ${n} bytes, got ${this.pending}).`);
+      await this.wait(left);
     }
-    const out = this.buf.slice(0, n);
-    this.buf = this.buf.slice(n);
-    return out;
+    return this.readAvailable(n);
   }
 
   async send(bytes: Uint8Array): Promise<void> {
@@ -85,7 +128,8 @@ export class SerialLink extends LinkBase {
   protected async write(bytes: Uint8Array): Promise<void> { await this.writer.write(bytes); }
 
   async close(): Promise<void> {
-    this.closed = true;
+    // Wake pending readers first; otherwise they sit until their own timeout expires.
+    this.markClosed();
     try { await this.reader.cancel(); } catch { /* ignore */ }
     try { this.reader.releaseLock(); } catch { /* ignore */ }
     try { this.writer.releaseLock(); } catch { /* ignore */ }
@@ -151,5 +195,5 @@ export class UsbLink extends LinkBase {
   }
 
   protected async write(bytes: Uint8Array): Promise<void> { await this.dev.transferOut(this.epOut, bytes as BufferSource); }
-  async close(): Promise<void> { this.closed = true; try { await this.dev.close(); } catch { /* ignore */ } }
+  async close(): Promise<void> { this.markClosed(); try { await this.dev.close(); } catch { /* ignore */ } }
 }

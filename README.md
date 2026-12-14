@@ -42,13 +42,16 @@ A summary of the differences from upstream. Everything not listed here behaves a
 - **nanoVNA IF bandwidth.** The current bandwidth is read from the device on connect and the menu is built from the firmware's own divisor table, so the selected value matches the device instead of being forced to a default. Reading, setting and the "records" counter all use the text protocol.
 - **DFU firmware flashing** (`src/lib/dfu.ts`, `DfuUpdater.tsx`): STM32 DFU over WebUSB with progress, verification and a reboot handshake. Upstream deliberately left firmware update out; it lives behind its own dialog and the sweep driver still refuses the flash registers.
 - **LibreCAL electronic calibration.** Automated SOL/THRU against a LibreCAL box, including the switching that the LiteVNA UART does not expose. It can be started while a continuous sweep is running; the previous sweep state is restored afterwards.
+- **LibreVNA over WebUSB.** A second instrument family: the framed bulk protocol (version 14) is driven directly, giving two-port sweeps (S11/S21/S12/S22), IF bandwidth and output power control, device temperature, and firmware updates from `.vnafw` images.
+- **Full 12-term two-port calibration.** OPEN/SHORT/LOAD on both ports plus THROUGH and optional isolation solve the complete error model, so all four S-parameters are corrected; LibreCAL e-cal runs the same model, and the app calibration only ever works on raw device data. The LiteVNA/nanoVNA path keeps the one-port SOL + enhanced response.
+- **Per-family settings and calibrations.** LiteVNA, nanoVNA and LibreVNA each keep their own sweep settings, traces, charts, markers and calibration slots.
 - **WebUSB fixes for the desktop build**: the device picker callback signature differs from Web Serial's, and the USB classes have to be requested explicitly.
 
 ### Interface
 
 - **Twelve interface languages.** Full Chinese, Spanish, French, Portuguese, Russian, Japanese, Korean, German, Polish, Dutch and Ukrainian translations (the complete string set) next to English. Dictionaries load on demand — Chinese ships with the bundle, every other language is a 10 KB chunk fetched when it is selected. The first run follows the browser's language and falls back to English; an explicit choice in the selector persists (`Auto` returns to browser detection).
 - **Overlay chart.** A per-chart kind that draws the rectangular grid and the Smith/polar grid in *one* chart: the rectangular layer keeps marker dragging, Shift-drag zoom and the scale tools, the Smith circle is inscribed in the same plot area and is pointer-transparent.
-- **Chart layouts.** Two- and three-chart arrangements, plus the overlay kind above.
+- **Chart layouts.** Eight arrangements — single, left-right, top-bottom, four three-chart layouts and a 2×2 grid — plus the overlay kind above; one chart can be maximised, and the marker/analysis readout can be expanded on its own.
 - **Limit test** (E5071C style). Upper and/or lower limit lines per trace, with a floating PASS/FAIL result and the failing point count; a single point is a flat line, two or more give a sloped line.
 - **Trace/chart assignment.** Only traces that are switched on can be selected for a chart, and the assignments persist across reloads.
 - **Calibration and ECAL buttons stay usable during a continuous sweep** — the sweep is paused, the operation runs, and the previous state is restored.
@@ -62,7 +65,7 @@ A summary of the differences from upstream. Everything not listed here behaves a
 ### Packaging
 
 - **Windows desktop build** (`packaging/`): a single-file launcher and an Electron build (`WEBVNA_SMOKE=1` self-check, log in `%APPDATA%\webvna-desktop\startup.log`).
-- Version **1.0.0**, shown in the About dialog.
+- Version **1.1.0**, shown in the About dialog.
 
 ## Features
 

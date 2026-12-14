@@ -114,6 +114,14 @@ button.badge:hover:not(:disabled) { border-color: currentColor; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .grid2 > div { display: flex; flex-direction: column; gap: 2px; }
 .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+/* A long standard name (uk "НАВАНТАЖ.", es "AISLAMIENTO") must clip inside its own button
+   instead of spilling over the neighbour. */
+.grid3 > button { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* ISOLATION / THRU: one full-width row, half each, single-line labels. The optional marker sits
+   inline; it truncates instead of spilling out of the button in the longest translations. */
+.cal-std-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
+.cal-std-row > button { display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; padding: 5px 8px; }
+.cal-std-row .opt { font-size: 10px; opacity: 0.8; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
 .hint { color: var(--muted); font-size: 12px; line-height: 1.4; }
 .err-text { color: var(--err); }
@@ -122,7 +130,8 @@ button.badge:hover:not(:disabled) { border-color: currentColor; }
 .swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
 
 .main { display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: auto; }
-.charts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; padding: 8px; flex: 1; min-height: 0; grid-auto-rows: minmax(0, 1fr); }
+/* A floor so an expanded readout plus the log panel scrolls the column instead of crushing the charts. */
+.charts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; padding: 8px; flex: 1; min-height: 140px; grid-auto-rows: minmax(0, 1fr); }
 .charts.one { grid-template-columns: minmax(0, 1fr); }
 
 /* Multi-chart arrangements (wide screens only: narrow screens stack the charts). */
@@ -147,19 +156,16 @@ button.badge:hover:not(:disabled) { border-color: currentColor; }
   .charts.lay-left1 > .chart:nth-child(1) { grid-area: a; }
   .charts.lay-left1 > .chart:nth-child(2) { grid-area: b; }
   .charts.lay-left1 > .chart:nth-child(3) { grid-area: c; }
+  .charts.lay-grid2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
 }
 
 /* Limit test point editor: frequency + value on one row (same widgets as Stimulus / Display). */
 .limit-point { display: grid; grid-template-columns: 1.2fr 1fr auto; gap: 4px; align-items: center; margin-bottom: 2px; }
 .limit-point input { width: 100%; min-width: 0; }
 
-/* Layout picker (Display tab): small box diagrams. */
-.layout-picker { display: flex; gap: 4px; flex-wrap: wrap; }
-.layout-btn { display: inline-flex; align-items: center; justify-content: center; padding: 3px 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--fg); cursor: pointer; line-height: 0; }
-.layout-btn:hover { border-color: var(--muted); }
-.layout-btn.on { border-color: var(--accent); color: var(--accent); background: var(--panel2); }
-@media (max-width: 1100px) { .layout-picker { display: none; } }
-.chart { position: relative; background: var(--chart-bg); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; min-height: 0; }
+.chart { position: relative; container-type: size; background: var(--chart-bg); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; min-height: 0; }
+@container (max-width: 520px) { .chart-tools .png-tool { display: none; } }
+@container (max-height: 300px) { .chart-tools .png-tool { display: none; } }
 .chart canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
 /* Rectangular chart: horizontal drags move the marker, vertical swipes still scroll the page. */
 .chart canvas.pan-y { touch-action: pan-y; }
@@ -171,12 +177,20 @@ button.badge:hover:not(:disabled) { border-color: currentColor; }
 .limit-badge.pass { color: var(--ok); }
 .limit-badge.fail { color: var(--err); }
 .chart:fullscreen { border-radius: 0; }
+/* Marker readout values inherit their trace color; subtle row tint links each marker to its source. */
+table.data tr.active td { background: color-mix(in srgb, var(--marker-color, var(--accent)) 10%, var(--panel)); }
 
 .bottom { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 8px; padding: 0 8px 8px; }
+.readout-box { position: relative; min-width: 0; }
+.readout-box > .box { height: 100%; }
+.readout-expand { position: absolute; z-index: 3; top: 8px; right: 8px; }
+/* Expanding a readout fills the readout band itself: the charts above keep their place. */
+.bottom.readout-expanded { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); flex: 0 0 42%; min-height: 0; }
+.bottom.readout-expanded > .readout-box { min-height: 0; }
+.bottom.readout-expanded > .readout-box > .box { height: 100%; }
 table.data { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
 table.data th, table.data td { text-align: left; padding: 3px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 table.data th { color: var(--muted); font-weight: 500; }
-table.data tr.active td { background: var(--panel2); }
 .log { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; max-height: 180px; overflow-y: auto; white-space: pre-wrap; word-break: break-all; }
 .log .error { color: var(--err); }
 .log .comms { color: var(--muted); }
@@ -191,6 +205,8 @@ table.data tr.active td { background: var(--panel2); }
 @media (max-width: 1100px) {
   /* Stacked charts are taller than the viewport: size to content so markers/analysis sit below, not underneath. */
   .charts { grid-template-columns: minmax(0, 1fr); flex: none; }
+  .charts.lay-grid2 { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: none; }
+  .charts.lay-grid2 > .chart { grid-area: auto; }
   .bottom { grid-template-columns: minmax(0, 1fr); }
   .charts > .chart { height: 44vh; min-height: 220px; }
 }
@@ -222,7 +238,10 @@ table.data tr.active td { background: var(--panel2); }
   .charts { padding: 6px; gap: 6px; min-height: 0; }
   .charts > .chart:first-child { height: 58vh; min-height: 260px; }
   .chart { min-height: 0; }
+  .chart-tools .png-tool { display: none; }
   .bottom { padding: 0 6px 6px; gap: 6px; }
+  /* A definite height: max-height alone never makes a grid row shrink below its content. */
+  .bottom.readout-expanded { flex: 0 0 55vh; min-height: 0; }
   .log { max-height: 140px; }
 
   /* Bigger touch targets; 16px inputs stop iOS from zooming on focus. */

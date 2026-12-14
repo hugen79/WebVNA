@@ -2,6 +2,7 @@
 // enhanced response, interpolation onto any sweep, electrical delay, JSON save/load.
 import { C, ONE, ZERO, type Complex } from "./complex";
 import type { SweepPoint } from "./litevna";
+import { applyTwelveTerm, type TwelveTerm } from "./calibration12";
 
 export const Z0 = 50;
 
@@ -102,6 +103,8 @@ export interface CalData {
   stdRefl?: { open?: Complex[]; short?: Complex[]; load?: Complex[] };
   /** Direct per-frequency true thru S21 (used by electronic calibration). */
   stdThru?: Complex[];
+  port2?: { open: Complex[]; short: Complex[]; load: Complex[]; stdRefl?: { open?: Complex[]; short?: Complex[]; load?: Complex[] } };
+  twelveTerm?: TwelveTerm;
 }
 
 export interface ErrorTerms {
@@ -113,6 +116,8 @@ export interface ErrorTerms {
   tr: Complex[] | null;  // transmission tracking (e10e32)
   e22: Complex[] | null; // port-2 load match (enhanced response)
   thruTrue: Complex[] | null;
+  port2: { e00: Complex[]; e11: Complex[]; T: Complex[] } | null;
+  twelveTerm: TwelveTerm | null;
 }
 
 /** Solve 3×3 complex linear system A·x = b by Gaussian elimination with partial pivoting. */
@@ -122,6 +127,9 @@ function solve3(A: Complex[][], b: Complex[]): Complex[] {
     let p = c;
     for (let r = c + 1; r < 3; r++) if (C.abs(M[r][c]) > C.abs(M[p][c])) p = r;
     [M[c], M[p]] = [M[p], M[c]];
+    // A vanishing pivot means the standards cannot separate the error terms; silently returning
+    // zeros would apply a calibration that corrects nothing.
+    if (C.abs(M[c][c]) < 1e-12) throw new Error("Degenerate SOL standard set.");
     for (let r = 0; r < 3; r++) {
       if (r === c) continue;
       const k = C.div(M[r][c], M[c][c]);
@@ -142,6 +150,7 @@ export function solveSOLGeneral(meas: [Complex, Complex, Complex], gam: [Complex
 export function solveSOL(open: Complex[], short: Complex[], load: Complex[]) {
   return open.map((_, i) => {
     const a = C.sub(open[i], load[i]), b = C.sub(short[i], load[i]), amb = C.sub(a, b);
+    if (C.abs(amb) < 1e-12) throw new Error("Degenerate SOL standard set.");
     return { e00: load[i], e11: C.div(C.add(a, b), amb), T: C.div(C.scale(C.mul(a, b), -2), amb) };
   });
 }
@@ -158,7 +167,7 @@ export function correctS11(m: Complex, e00: Complex, e11: Complex, T: Complex): 
 
 export function computeErrorTerms(cal: CalData): ErrorTerms {
   const n = cal.freqs.length;
-  const t: ErrorTerms = { freqs: cal.freqs, e00: null, e11: null, T: null, iso: null, tr: null, e22: null, thruTrue: null };
+  const t: ErrorTerms = { freqs: cal.freqs, e00: null, e11: null, T: null, iso: null, tr: null, e22: null, thruTrue: null, port2: null, twelveTerm: cal.twelveTerm ?? null };
   const { open, short, load, kit } = cal;
   if (open && short && load) {
     t.e00 = []; t.e11 = []; t.T = [];
@@ -187,6 +196,18 @@ export function computeErrorTerms(cal: CalData): ErrorTerms {
       const f = cal.freqs[i];
       return open ? C.div(C.sub(open[i], t.e00![i]), kitGamma(kit, "open", f)) : C.div(C.sub(short![i], t.e00![i]), kitGamma(kit, "short", f));
     });
+  }
+  if (cal.port2 && cal.port2.open.length === n && cal.port2.short.length === n && cal.port2.load.length === n) {
+    const p2 = { e00: [] as Complex[], e11: [] as Complex[], T: [] as Complex[] };
+    for (let i = 0; i < n; i++) {
+      const measured: [Complex, Complex, Complex] = [cal.port2.open[i], cal.port2.short[i], cal.port2.load[i]];
+      const gamma: [Complex, Complex, Complex] = cal.port2.stdRefl?.open && cal.port2.stdRefl.short && cal.port2.stdRefl.load
+        ? [cal.port2.stdRefl.open[i], cal.port2.stdRefl.short[i], cal.port2.stdRefl.load[i]]
+        : [kitGamma(kit, "open", cal.freqs[i]), kitGamma(kit, "short", cal.freqs[i]), kitGamma(kit, "load", cal.freqs[i])];
+      const e = solveSOLGeneral(measured, gamma);
+      p2.e00.push(e.e00); p2.e11.push(e.e11); p2.T.push(e.T);
+    }
+    t.port2 = p2;
   }
   if (cal.isolation) t.iso = cal.isolation.slice();
   if (cal.thru) {
@@ -237,9 +258,13 @@ export interface Correction {
   s11DcLossDb: number; // one-way DC loss (dB), de-embedded from S11
   s11LossDb: number;   // one-way frequency-dependent loss (dB) at s11LossFreq
   s11LossFreq: number; // reference frequency (Hz) for s11LossDb; 0 = no √f loss term
+  s22Delay?: number;
+  s22DcLossDb?: number;
+  s22LossDb?: number;
+  s22LossFreq?: number;
 }
 
-export const NO_CORRECTION: Correction = { s11Delay: 0, s21Delay: 0, s21OffsetDb: 0, s11DcLossDb: 0, s11LossDb: 0, s11LossFreq: 0 };
+export const NO_CORRECTION: Correction = { s11Delay: 0, s21Delay: 0, s21OffsetDb: 0, s11DcLossDb: 0, s11LossDb: 0, s11LossFreq: 0, s22Delay: 0, s22DcLossDb: 0, s22LossDb: 0, s22LossFreq: 0 };
 
 /** Apply error terms (interpolated when the sweep differs from the cal grid) and electrical delay. */
 /** True when the error terms have to be interpolated onto these sweep points (different grid). */
@@ -250,20 +275,29 @@ export function calInterpolates(raw: SweepPoint[], terms: ErrorTerms | null): bo
 }
 
 export function applyCalibration(raw: SweepPoint[], terms: ErrorTerms | null, corr: Correction = NO_CORRECTION): SweepPoint[] {
+  // A calibration without frequency points cannot be interpolated; leave the data untouched.
+  if (terms && !terms.freqs.length) return raw.map((p) => ({ ...p }));
   const same = !!terms && !calInterpolates(raw, terms);
   const freqs = terms?.freqs ?? [];
   const h = { i: 0 };
   const off = Math.pow(10, corr.s21OffsetDb / 20);
+  const reverse = terms?.twelveTerm ? null : terms?.port2;
   // One closure for the whole sweep: an inline one per point allocated N closures every recompute.
   const pick = (a: Complex[] | null, i: number, f: number): Complex | null => (a ? (same ? a[i] : interp(freqs, a, f, h)) : null);
+  const reverseHint = { i: 0 };
+  const pickReverse = (a: Complex[] | undefined, i: number, f: number): Complex | null => a ? (same ? a[i] : interp(freqs, a, f, reverseHint)) : null;
+  const corrected = terms?.twelveTerm ? applyTwelveTerm(raw, terms.twelveTerm) : raw;
   const out: SweepPoint[] = new Array(raw.length);
   for (let i = 0; i < raw.length; i++) {
-    const p = raw[i];
-    let s11 = p.s11, s21 = p.s21;
-    if (terms) {
+    const p = corrected[i];
+    let s11 = p.s11, s21 = p.s21, s12 = p.s12, s22 = p.s22;
+    if (terms && !terms.twelveTerm) {
       const e00 = pick(terms.e00, i, p.f), e11 = pick(terms.e11, i, p.f), T = pick(terms.T, i, p.f);
       const iso = pick(terms.iso, i, p.f), tr = pick(terms.tr, i, p.f), e22 = pick(terms.e22, i, p.f);
       if (e00 && e11 && T) s11 = correctS11(p.s11, e00, e11, T);
+      const d2 = pickReverse(reverse?.e00, i, p.f), sm2 = pickReverse(reverse?.e11, i, p.f), t2 = pickReverse(reverse?.T, i, p.f);
+      // Forward-only data has no S22 to correct; inventing one would fake a measured parameter.
+      if (d2 && sm2 && t2 && p.s22) s22 = correctS11(p.s22, d2, sm2, t2);
       let x = iso ? C.sub(p.s21, iso) : p.s21;
       if (tr) {
         x = C.div(x, tr);
@@ -273,11 +307,14 @@ export function applyCalibration(raw: SweepPoint[], terms: ErrorTerms | null, co
     }
     const w = 2 * Math.PI * p.f;
     if (corr.s11Delay) s11 = C.mul(s11, C.expj(w * corr.s11Delay));
+    if (corr.s22Delay && s22) s22 = C.mul(s22, C.expj(w * corr.s22Delay));
     const s11LossDb = (corr.s11DcLossDb || 0) + (corr.s11LossFreq ? (corr.s11LossDb || 0) * Math.sqrt(p.f / corr.s11LossFreq) : 0);
     if (s11LossDb) s11 = C.scale(s11, Math.pow(10, s11LossDb / 10));
+    const s22LossDb = (corr.s22DcLossDb || 0) + (corr.s22LossFreq ? (corr.s22LossDb || 0) * Math.sqrt(p.f / corr.s22LossFreq) : 0);
+    if (s22LossDb && s22) s22 = C.scale(s22, Math.pow(10, s22LossDb / 10));
     if (corr.s21Delay) s21 = C.mul(s21, C.expj(w * corr.s21Delay));
     if (off !== 1) s21 = C.scale(s21, off);
-    out[i] = { f: p.f, s11, s21 };
+    out[i] = { f: p.f, s11, s21, s12, s22 };
   }
   return out;
 }
@@ -296,8 +333,48 @@ export function calCovers(cal: CalData, start: number, stop: number): boolean {
 export function serializeCal(cal: CalData): string { return JSON.stringify({ format: "webvna-cal", version: 1, ...cal }); }
 
 export function parseCal(text: string): CalData {
-  const o = JSON.parse(text);
-  if (o.format !== "webvna-cal" || !Array.isArray(o.freqs)) throw new Error("Not a WebVNA calibration file.");
+  let parsed: unknown;
+  try { parsed = JSON.parse(text); } catch { throw new Error("Not a WebVNA calibration file."); }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Not a WebVNA calibration file.");
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const o = parsed as any;
+  if (o.format !== "webvna-cal" || !Array.isArray(o.freqs) || o.freqs.some((f: unknown) => typeof f !== "number" || !Number.isFinite(f))) throw new Error("Not a WebVNA calibration file.");
+  if (!o.freqs.length) throw new Error("Calibration file has no frequency points.");
+  // Sorted (not necessarily strictly increasing: a CW sweep legitimately repeats one frequency).
+  for (let i = 1; i < o.freqs.length; i++) if (!(o.freqs[i] >= o.freqs[i - 1])) throw new Error("Calibration frequencies must be in ascending order.");
+  const validComplexArray = (a: unknown) => Array.isArray(a) && a.every((v) => Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === "number" && Number.isFinite(n)));
+  for (const key of ["open", "short", "load", "isolation", "thru", "thru11", "stdThru"])
+    if (o[key] != null && (!validComplexArray(o[key]) || o[key].length !== o.freqs.length)) throw new Error(`Invalid calibration array: ${key}`);
+  if (o.port2) for (const key of ["open", "short", "load"]) if (!validComplexArray(o.port2[key]) || o.port2[key].length !== o.freqs.length) throw new Error(`Invalid port 2 calibration array: ${key}`);
+  // Directly supplied standard reflections are indexed per frequency like every other array.
+  const validRefl = (r: unknown) => r == null || (typeof r === "object" && !Array.isArray(r)
+    && ["open", "short", "load"].every((k) => (r as Record<string, unknown>)[k] == null
+      || (validComplexArray((r as Record<string, unknown>)[k]) && ((r as Record<string, unknown>)[k] as unknown[]).length === o.freqs.length)));
+  if (!validRefl(o.stdRefl) || (o.port2 && !validRefl(o.port2.stdRefl))) throw new Error("Invalid standard reflection data.");
+  const validKit = (k: unknown) => {
+    if (k == null) return true;
+    if (typeof k !== "object" || Array.isArray(k)) return false;
+    try {
+      return ["open", "short", "load", "thru"].every((s) => {
+        const part = (k as Record<string, unknown>)[s];
+        return typeof part === "object" && part !== null && Object.values(part).every((v) => typeof v === "number" || typeof v === "boolean");
+      });
+    } catch { return false; }
+  };
+  if (!validKit(o.kit)) throw new Error("Invalid calibration kit.");
+  if (o.twelveTerm) {
+    const model = o.twelveTerm;
+    if (!Array.isArray(model.freqs) || model.freqs.length !== o.freqs.length || model.freqs.some((f: unknown, i: number) => f !== o.freqs[i])) {
+      throw new Error("Invalid 12-term calibration grid.");
+    }
+    for (const direction of [model.forward, model.reverse]) {
+      for (const key of ["directivity", "sourceMatch", "reflectionTracking", "loadMatch", "transmissionTracking", "isolation"]) {
+        if (!validComplexArray(direction?.[key]) || direction[key].length !== o.freqs.length) {
+          throw new Error("Invalid 12-term calibration model.");
+        }
+      }
+    }
+  }
   delete o.format; delete o.version;
   return { kit: IDEAL_KIT, enhancedResponse: false, ...o } as CalData;
 }

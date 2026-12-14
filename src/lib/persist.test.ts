@@ -35,6 +35,28 @@ describe("settings persistence", () => {
     expect(s.stop).toBe(6_000_000);
   });
 
+  it("restores each device family's sweep settings, traces and layout", async () => {
+    vi.resetModules();
+    localStorage.clear();
+    const { activateFamily, get, set, setChartLayout } = await import("../store");
+    activateFamily("litevna");
+    set({ start: 50e6, stop: 800e6, points: 401, lang: "pl" });
+    setChartLayout("one");
+    expect(get().charts[0].kind).toBe("both");
+    expect(get().traces.some((trace) => trace.format === "smith" && trace.chart === 0)).toBe(true);
+    activateFamily("nanovna");
+    expect([get().start, get().stop, get().points, get().chartLayout]).toEqual([100e3, 900e6, 201, "lr"]);
+    set({ stop: 1.1e9 });
+    activateFamily("litevna");
+    expect([get().start, get().stop, get().points, get().chartLayout, get().lang]).toEqual([50e6, 800e6, 401, "one", "pl"]);
+    activateFamily("nanovna");
+    expect(get().stop).toBe(1.1e9);
+    vi.resetModules();
+    const reloaded = await import("../store");
+    expect(reloaded.get().lastFamily).toBe("nanovna");
+    expect(reloaded.get().stop).toBe(1.1e9);
+  });
+
   it("lets an overlay chart host both rectangular and circular formats", async () => {
     const { chartShows } = await import("../store");
     expect(chartShows("both", "logmag")).toBe(true);

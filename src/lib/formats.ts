@@ -1,9 +1,12 @@
 // Trace formats (docs/05-MEASUREMENTS.md) — every format available on the LiteVNA screen and in NanoVNA-App/Saver.
 import { C, type Complex } from "./complex";
-import type { SweepPoint } from "./litevna";
+import { channelValue, type SweepPoint } from "./litevna";
 import { Z0 } from "./calibration";
 
-export type Channel = "s11" | "s21";
+export type Channel = "s11" | "s21" | "s12" | "s22";
+
+export const CHANNELS: readonly Channel[] = ["s11", "s21", "s12", "s22"];
+export const FORWARD_CHANNELS: readonly Channel[] = ["s11", "s21"];
 
 export type FormatId =
   | "logmag" | "phase" | "uphase" | "delay" | "smith" | "polar" | "swr" | "linear" | "real" | "imag"
@@ -59,7 +62,7 @@ export const FORMAT_BY_ID = Object.fromEntries(FORMATS.map((f) => [f.id, f])) as
  * Impedance seen by the VNA. S11: Z = Z0(1+Γ)/(1−Γ). S21: series-through fixture Z = 2·Z0·(1−S21)/S21.
  */
 export function impedance(s: Complex, ch: Channel, z0 = Z0): Complex {
-  if (ch === "s11") return C.scale(C.div(C.add([1, 0], s), C.sub([1, 0], s)), z0);
+  if (ch === "s11" || ch === "s22") return C.scale(C.div(C.add([1, 0], s), C.sub([1, 0], s)), z0);
   return C.scale(C.div(C.sub([1, 0], s), s), 2 * z0);
 }
 
@@ -76,7 +79,7 @@ export function unwrap(ph: number[]): number[] {
 
 /** Group delay in seconds, central difference of unwrapped phase (same as src/core.js). */
 export function groupDelay(data: SweepPoint[], key: Channel = "s21"): number[] {
-  const ph = unwrap(data.map((p) => C.arg(p[key])));
+  const ph = unwrap(data.map((p) => C.arg(channelValue(p, key))));
   return data.map((_, i) => {
     const a = Math.max(0, i - 1), b = Math.min(data.length - 1, i + 1);
     return -(ph[b] - ph[a]) / (2 * Math.PI * (data[b].f - data[a].f || 1));
@@ -132,8 +135,8 @@ const valuesCache = new WeakMap<SweepPoint[], Map<string, Float64Array>>();
 function computeValues(data: SweepPoint[], ch: Channel, fmt: FormatId): Float64Array {
   const out = new Float64Array(data.length);
   if (fmt === "delay") groupDelay(data, ch).forEach((v, i) => (out[i] = v));
-  else if (fmt === "uphase") unwrap(data.map((p) => C.arg(p[ch]))).forEach((v, i) => (out[i] = (v * 180) / Math.PI));
-  else for (let i = 0; i < data.length; i++) out[i] = formatValue(fmt, data[i][ch], data[i].f, ch);
+  else if (fmt === "uphase") unwrap(data.map((p) => C.arg(channelValue(p, ch)))).forEach((v, i) => (out[i] = (v * 180) / Math.PI));
+  else for (let i = 0; i < data.length; i++) out[i] = formatValue(fmt, channelValue(data[i], ch), data[i].f, ch);
   return out;
 }
 

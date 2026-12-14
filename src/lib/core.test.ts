@@ -230,6 +230,26 @@ describe("files and units", () => {
     expect(t.data[0].f).toBe(100e6);
     expect(t.data[0].s11[1]).toBeCloseTo(0.5, 9);
   });
+  it("renormalises a 75 Ω ideal open without turning it into a short", () => {
+    const t = parseTouchstone("# MHz S RI R 75\n100 1 0\n");
+    expect(t.data[0].s11[0]).toBeCloseTo(1, 9);
+    expect(t.data[0].s11[1]).toBeCloseTo(0, 9);
+  });
+  it("renormalises a 75 Ω matched load to the 50 Ω reflection it really has", () => {
+    const t = parseTouchstone("# MHz S RI R 75\n100 0 0\n");
+    expect(t.data[0].s11[0]).toBeCloseTo(0.2, 9);
+  });
+  it("rejects a non-monotonic frequency axis", () => {
+    expect(() => parseTouchstone("# MHz S RI R 50\n300 0.1 0\n100 0.2 0\n")).toThrow(/ascending/i);
+  });
+  it("accepts a CW export that repeats one frequency", () => {
+    const t = parseTouchstone("# MHz S RI R 50\n100 0.1 0\n100 0.2 0\n");
+    expect(t.data).toHaveLength(2);
+  });
+  it("keeps reverse columns out of CSV when only some points have them", () => {
+    const mixed = [{ ...d[0], s12: [0.1, 0] as Complex, s22: [0.2, 0] as Complex }, d[1]];
+    expect(writeCsv(mixed).split("\n")[0]).not.toContain("s12_re");
+  });
   it("writes CSV", () => expect(writeCsv(d).split("\n")[0]).toContain("frequency_hz"));
   it("steps scales in 1-2-5", () => {
     expect(stepScale(0.5, 1)).toBe(1);

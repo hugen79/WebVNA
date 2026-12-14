@@ -5,7 +5,12 @@ import type { LinkBase } from "./links";
 
 export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-export interface SweepPoint { f: number; s11: Complex; s21: Complex }
+export interface SweepPoint { f: number; s11: Complex; s21: Complex; s12?: Complex; s22?: Complex }
+
+/** Read any S-parameter; forward-only devices represent unavailable reverse data as zero. */
+export function channelValue(point: SweepPoint, channel: "s11" | "s21" | "s12" | "s22"): Complex {
+  return point[channel] ?? [0, 0];
+}
 export type Progress = (fraction: number) => void;
 
 export interface SweepOptions {
@@ -153,7 +158,7 @@ export class LiteVNA {
     const step = await this.configure(startHz, stopHz, points);
     const fwd: Complex[] = new Array(points), r0: Complex[] = new Array(points), r1: Complex[] = new Array(points);
     const have = new Uint8Array(points);
-    let got = 0, reads = 0;
+    let got = 0, reads = 0, lastPartial = 0;
     this.link.flush();
     await this.write1(REG.VALUES_FIFO, 0); // clear stale data
     while (got < points) {
@@ -176,7 +181,10 @@ export class LiteVNA {
         r1[fi] = [dv.getInt32(off + 16, true), dv.getInt32(off + 20, true)];
       }
       o.onProgress?.(got / points);
-      if (o.onPartial) {
+      // Building the partial view is O(points); do it at display rate, not once per FIFO chunk.
+      const now = performance.now();
+      if (o.onPartial && now - lastPartial >= 60) {
+        lastPartial = now;
         const partial: SweepPoint[] = [];
         for (let i = 0; i < points; i++) if (have[i]) partial.push({ f: startHz + i * step, s11: C.div(r0[i], fwd[i]), s21: C.div(r1[i], fwd[i]) });
         o.onPartial(partial);

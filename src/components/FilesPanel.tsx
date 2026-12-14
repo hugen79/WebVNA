@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useStore, set, resetSettings } from "../store";
-import { exportData, importTouchstoneFile, chooseAutoSaveDir, exportSettings, importSettings } from "../controller";
+import { exportData, importTouchstoneFile, chooseAutoSaveDir, exportSettings, importSettings, clearCalibrationProfiles, applyDeviceSettings, restartIfRunning, recompute } from "../controller";
 import { canInstall, installApp, onInstallChange } from "../lib/installPrompt";
 import { Check, Section, Select, LangSelect } from "./inputs";
 import { useT } from "../i18n";
@@ -9,6 +9,7 @@ export function FilesPanel() {
   const s = useStore();
   const t = useT();
   const [fmt, setFmt] = useState<"RI" | "MA" | "DB">("RI");
+  const [confirmReset, setConfirmReset] = useState(false);
   const [installable, setInstallable] = useState(canInstall());
   useEffect(() => onInstallChange(() => setInstallable(canInstall())), []);
   const has = s.data.length > 0;
@@ -56,7 +57,16 @@ export function FilesPanel() {
             <span style={{ border: "1px solid var(--line)", borderRadius: 6, padding: "5px 10px", cursor: "pointer", color: "var(--fg)", fontSize: 14, display: "inline-block" }}>{t("Import settings")}</span>
           </label>
         </div>
-        <button className="danger" onClick={() => resetSettings()}>{t("Reset all settings")}</button>
+        <button className="danger" onClick={() => {
+          // Erasing the saved calibrations is irreversible, so it takes a second click.
+          if (!confirmReset) { setConfirmReset(true); return; }
+          setConfirmReset(false);
+          resetSettings();
+          clearCalibrationProfiles();
+          recompute();
+          restartIfRunning();
+          void applyDeviceSettings();
+        }}>{t(confirmReset ? "Click again to erase saved calibrations too" : "Reset all settings")}</button>
         <p className="hint">{t("Settings and saved calibrations are kept in this browser.")}</p>
       </Section>
       {installable && (

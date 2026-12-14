@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useStore, set } from "../store";
 import {
   measureStandard, finishCalibration, resetCalibration, clearCalWork, refreshCalTerms, stimulusFromCal, listCalSlots, saveCalSlot,
-  loadCalSlot, deleteCalSlot, exportCal, exportKit, importCalFile, setDeviceCal, recompute, measurePortExtension,
+  loadCalSlot, deleteCalSlot, exportCal, exportKit, importCalFile, setDeviceCal, recompute, measurePortExtension, isTwoPortVNA,
 } from "../controller";
 import { calCovers, calSummary, IDEAL_KIT, parseLibreVnaCalkit, type CalKit, type Standard } from "../lib/calibration";
 import { Check, Num, Section, Field, SIInput } from "./inputs";
@@ -21,9 +21,14 @@ const STD_HINT: Record<Standard, string> = {
 export function CalibrationPanel() {
   const s = useStore();
   const t = useT();
-  const [slots, setSlots] = useState(() => listCalSlots());
+  const [slotTick, refreshSlots] = useState(0);
+  const family = s.activeFamily ?? s.lastFamily;
+  // Reading the slot list parses the whole calibration store; only redo it when it can have changed.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const slots = useMemo(() => listCalSlots(), [family, slotTick]);
   const [slotName, setSlotName] = useState("");
-  const connected = s.status === "connected";
+  const connected = s.status === "connected" && !s.bootloader;
+  const full = isTwoPortVNA();
   const work = s.calWork;
   const workMatches = work.freqs && work.freqs.length === s.points && Math.abs(work.freqs[0] - s.start) < 2;
 
@@ -53,19 +58,47 @@ export function CalibrationPanel() {
     }
   };
 
+  /** ISOLATION and THRU share one full-width row in both the one-port and the two-port flow. */
+  const secondaryStd = (std: "isolation" | "thru", captured: boolean) => (
+    <button key={std} disabled={!connected || (s.running && !s.continuous)} title={t(STD_HINT[std])} onClick={() => void measureStandard(std)}
+      className={captured ? "on" : ""}>
+      {captured ? "✓ " : ""}{t(STD_LABEL[std])}
+      {std === "isolation" ? <span className="opt">({t("Optional")})</span> : null}
+    </button>
+  );
+
   return (
     <div>
       <Section title="Calibrate">
-        <p className="hint">{t("Connect each standard and press its button. The calibration uses the current sweep settings ({0} points). OPEN, SHORT and LOAD give a full one-port (S11) calibration; add THRU (and ISOLATION) for S21.", s.points)}</p>
+        <p className="hint">{full ? t("Measure OPEN, SHORT and LOAD on each port. Measure THRU as well for a full two-port calibration.") : t("Connect each standard and press its button. The calibration uses the current sweep settings ({0} points). OPEN, SHORT and LOAD give a full one-port (S11) calibration; add THRU (and ISOLATION) for S21.", s.points)}</p>
         {work.freqs && !workMatches && <p className="hint err-text">{t("The sweep settings changed since the first standard was measured; measuring again starts a new set.")}</p>}
-        <div className="grid3">
-          {(["open", "short", "load", "isolation", "thru"] as Standard[]).map((std) => (
-            <button key={std} disabled={!connected || (s.running && !s.continuous)} title={t(STD_HINT[std])} onClick={() => measureStandard(std)}
-              className={work.meas[std] ? "on" : ""}>
-              {work.meas[std] ? "✓ " : ""}{t(STD_LABEL[std])}
-            </button>
-          ))}
-        </div>
+        {full ? <>
+          {([1, 2] as const).map((port) => <div key={port}>
+            <h4>{t(port === 1 ? "Port 1" : "Port 2")}</h4>
+            <div className="grid3">{(["open", "short", "load"] as const).map((std) => {
+              const captured = work.full?.[port === 1 ? std : `${std}2` as const];
+              return <button key={std} disabled={!connected || (s.running && !s.continuous)} onClick={() => void measureStandard(std, port)}
+                className={captured ? "on" : ""}>{captured ? "✓ " : ""}{t(STD_LABEL[std])}</button>;
+            })}</div>
+          </div>)}
+          <div className="cal-std-row">
+            {secondaryStd("isolation", !!work.full?.isolation)}
+            {secondaryStd("thru", !!work.full?.thru)}
+          </div>
+        </> : <>
+          <div className="grid3">
+            {(["open", "short", "load"] as const).map((std) => (
+              <button key={std} disabled={!connected || (s.running && !s.continuous)} title={t(STD_HINT[std])} onClick={() => void measureStandard(std)}
+                className={work.meas[std] ? "on" : ""}>
+                {work.meas[std] ? "✓ " : ""}{t(STD_LABEL[std])}
+              </button>
+            ))}
+          </div>
+          <div className="cal-std-row">
+            {secondaryStd("isolation", !!work.meas.isolation)}
+            {secondaryStd("thru", !!work.meas.thru)}
+          </div>
+        </>}
         <div className="row" style={{ marginTop: 6 }}>
           <button className="primary" disabled={!work.freqs} onClick={() => finishCalibration()}>{t("Done (apply)")}</button>
           <button disabled={!work.freqs} onClick={() => clearCalWork()}>{t("Discard")}</button>
@@ -74,7 +107,7 @@ export function CalibrationPanel() {
         <div className="row" style={{ marginTop: 6 }}>
           <button disabled={!connected || (s.running && !s.continuous)} onClick={() => set({ ecalOpen: true })}>🔌 {t("Electronic calibration")}</button>
         </div>
-        <Check checked={s.enhancedResponse} onChange={(v) => { set({ enhancedResponse: v }); setTimeout(refreshCalTerms, 0); }}>{t("Enhanced response (corrects S21 for port-1 source match)")}</Check>
+        {!full && <Check checked={s.enhancedResponse} onChange={(v) => { set({ enhancedResponse: v }); setTimeout(refreshCalTerms, 0); }}>{t("Enhanced response (corrects S21 for port-1 source match)")}</Check>}
       </Section>
 
       <Section title="Active calibration">
@@ -85,19 +118,20 @@ export function CalibrationPanel() {
           <Check checked={s.calEnabled} onChange={(v) => { set({ calEnabled: v }); recompute(); }}>{t("Apply calibration")}</Check>
           <button className="small" disabled={!s.cal} onClick={() => stimulusFromCal()}>{t("Cal range → sweep")}</button>
         </div>
-        <Check checked={s.deviceCal} onChange={(v) => void setDeviceCal(v)}>{t("Use device's own calibration")}</Check>
+        {!full && <Check checked={s.deviceCal} onChange={(v) => void setDeviceCal(v)}>{t("Use device's own calibration")}</Check>}
+        {s.deviceCal && s.cal && <p className="hint">{t("The device calibration is on, so the app calibration is not applied.")}</p>}
       </Section>
 
       <Section title="Save / recall">
         <div className="row">
           <input type="text" placeholder={t("Name")} value={slotName} onChange={(e) => setSlotName(e.target.value)} aria-label={t("Calibration name")} style={{ flex: 1 }} />
-          <button disabled={!s.cal || !slotName} onClick={() => { saveCalSlot(slotName); setSlots(listCalSlots()); }}>{t("Save")}</button>
+          <button disabled={!s.cal || !slotName} onClick={() => { saveCalSlot(slotName); refreshSlots((n) => n + 1); }}>{t("Save")}</button>
         </div>
-        {slots.map((n) => (
-          <div className="row" key={n}>
-            <span style={{ flex: 1 }}>{n}</span>
-            <button className="small" onClick={() => loadCalSlot(n)}>{t("Recall")}</button>
-            <button className="small danger" onClick={() => { deleteCalSlot(n); setSlots(listCalSlots()); }}>✕</button>
+        {slots.map((slot) => (
+          <div className="row" key={slot}>
+            <span style={{ flex: 1 }}>{slot}</span>
+            <button className="small" onClick={() => loadCalSlot(slot)}>{t("Recall")}</button>
+            <button className="small danger" onClick={() => { deleteCalSlot(slot); refreshSlots((n) => n + 1); }}>✕</button>
           </div>
         ))}
         <div className="row">
@@ -139,7 +173,7 @@ export function CalibrationPanel() {
           <Field label="Thru delay (ps)"><Num value={s.kit.thru.delayPs} onChange={(v) => kitPatch((k) => ({ ...k, name: "Custom", thru: { ...k.thru, delayPs: v } }))} /></Field>
           <Field label="Thru loss (GΩ/s)"><Num value={s.kit.thru.loss} step={0.01} onChange={(v) => kitPatch((k) => ({ ...k, name: "Custom", thru: { ...k.thru, loss: v } }))} /></Field>
         </div>
-        <Check checked={s.kit.load.cFirst} onChange={(v) => kitPatch((k) => ({ ...k, name: "Custom", load: { ...k.load, cFirst: v } }))}>Load C first (C∥ before L)</Check>
+        <Check checked={s.kit.load.cFirst} onChange={(v) => kitPatch((k) => ({ ...k, name: "Custom", load: { ...k.load, cFirst: v } }))}>{t("Load C first (C∥ before L)")}</Check>
         <p className="hint">{t("Coefficients: {0}. Changing the coefficients recomputes the active calibration.", t(s.kit.name))}</p>
         {kitError && <p className="hint err-text">{kitError}</p>}
       </Section>
@@ -165,6 +199,21 @@ export function CalibrationPanel() {
           <button onClick={() => { set({ correction: { ...s.correction, s11Delay: 0, s11DcLossDb: 0, s11LossDb: 0, s11LossFreq: 0 } }); recompute(); }}>{t("Reset")}</button>
         </div>
 
+        {full && <>
+          <h4 style={{ margin: "10px 0 4px", fontSize: 13, color: "var(--fg)" }}>S22</h4>
+          <div className="grid2">
+            <Field label="S22 delay"><SIInput value={s.correction.s22Delay ?? 0} unit="s" onChange={(v) => { set({ correction: { ...s.correction, s22Delay: v } }); recompute(); }} ariaLabel="S22 electrical delay" /></Field>
+            <Field label="S22 port extension (m)"><Num value={+(((s.correction.s22Delay ?? 0) / 2) * SPEED_OF_LIGHT * vf).toFixed(4)} step={0.01} onChange={(m) => { set({ correction: { ...s.correction, s22Delay: (2 * m) / (SPEED_OF_LIGHT * vf) } }); recompute(); }} ariaLabel="S22 port extension length in meters" /></Field>
+            <Field label="S22 DC loss (dB)"><Num value={s.correction.s22DcLossDb ?? 0} step={0.01} onChange={(v) => { set({ correction: { ...s.correction, s22DcLossDb: v } }); recompute(); }} ariaLabel="S22 DC loss" /></Field>
+            <Field label="S22 loss (dB)"><Num value={s.correction.s22LossDb ?? 0} step={0.01} onChange={(v) => { set({ correction: { ...s.correction, s22LossDb: v } }); recompute(); }} ariaLabel="S22 loss" /></Field>
+            <Field label="S22 loss freq (Hz)"><SIInput value={s.correction.s22LossFreq ?? 0} unit="Hz" onChange={(v) => { set({ correction: { ...s.correction, s22LossFreq: v } }); recompute(); }} ariaLabel="S22 loss frequency" /></Field>
+          </div>
+          <div className="row" style={{ marginTop: 6 }}>
+            <button disabled={!connected || (s.running && !s.continuous)} onClick={() => void measurePortExtension("open", 2)}>{t("Measure open")}</button>
+            <button disabled={!connected || (s.running && !s.continuous)} onClick={() => void measurePortExtension("short", 2)}>{t("Measure short")}</button>
+            <button onClick={() => { set({ correction: { ...s.correction, s22Delay: 0, s22DcLossDb: 0, s22LossDb: 0, s22LossFreq: 0 } }); recompute(); }}>{t("Reset")}</button>
+          </div>
+        </>}
         <h4 style={{ margin: "10px 0 4px", fontSize: 13, color: "var(--fg)" }}>S21</h4>
         <div className="grid2">
           <Field label="S21 delay"><SIInput value={s.correction.s21Delay} unit="s" onChange={(v) => { set({ correction: { ...s.correction, s21Delay: v } }); recompute(); }} ariaLabel="S21 electrical delay" /></Field>

@@ -1,6 +1,6 @@
 // Turns state into plot-ready series, shared by charts and the marker table.
 import { C } from "./lib/complex";
-import type { SweepPoint } from "./lib/litevna";
+import { channelValue, type SweepPoint } from "./lib/litevna";
 import { FORMAT_BY_ID, impedance, reactanceComponent, traceValues, type FormatId } from "./lib/formats";
 import { timeDomain } from "./lib/tdr";
 import { niceStep, si } from "./lib/units";
@@ -26,7 +26,7 @@ export interface Series {
 function mathSubtract(a: SweepPoint[], b: SweepPoint[]): SweepPoint[] {
   const n = Math.min(a.length, b.length);
   const out: SweepPoint[] = [];
-  for (let i = 0; i < n; i++) out.push({ f: a[i].f, s11: C.div(a[i].s11, b[i].s11), s21: C.div(a[i].s21, b[i].s21) });
+  for (let i = 0; i < n; i++) out.push({ f: a[i].f, s11: C.div(a[i].s11, b[i].s11), s21: C.div(a[i].s21, b[i].s21), s12: C.div(channelValue(a[i], "s12"), channelValue(b[i], "s12")), s22: C.div(channelValue(a[i], "s22"), channelValue(b[i], "s22")) });
   return out;
 }
 
@@ -115,8 +115,8 @@ export const SMITH_READOUTS: [SmithReadout, string][] = [
 const sgn = (v: number) => (v >= 0 ? "+" : "−");
 
 /** Smith marker readout in the device's formats (default "R + jX Ω (L/C)"). */
-export function zText(s: SweepPoint, ch: "s11" | "s21", mode: SmithReadout = "rlc"): string {
-  const g = s[ch];
+export function zText(s: SweepPoint, ch: "s11" | "s21" | "s12" | "s22", mode: SmithReadout = "rlc"): string {
+  const g = channelValue(s, ch);
   const z = impedance(g, ch);
   const deg = (C.arg(g) * 180) / Math.PI;
   switch (mode) {

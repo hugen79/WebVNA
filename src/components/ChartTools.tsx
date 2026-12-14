@@ -35,7 +35,7 @@ export function ChartTools({ target, canvas, sources, name, maximized, onMaximiz
   };
   return (
     <div className="chart-tools">
-      <button className="small" onClick={save} title={t("Save chart as PNG")}>PNG</button>
+      <button className="small png-tool" onClick={save} title={t("Save chart as PNG")}>PNG</button>
       <button className={"small" + (maximized ? " on" : "")} onClick={onMaximize} title={t(maximized ? "Restore layout" : "Fill chart area")}>{maximized ? "❐" : "▣"}</button>
       <button className="small" onClick={full} title={t("Fullscreen")}>⛶</button>
     </div>

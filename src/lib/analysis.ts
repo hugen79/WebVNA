@@ -176,7 +176,8 @@ export function portExtensionMeasure(reflection: Complex[], freqs: number[]): Po
   const zero: PortExtensionResult = { delay: 0, dcLossDb: 0, lossDb: 0, lossFreq: 0 };
   if (reflection.length < 3 || freqs.length !== reflection.length) return zero;
 
-  // 1) Delay from the average unwrapped phase difference between consecutive points.
+  // 1) Delay from the total unwrapped phase change across the whole span. Using the first step
+  //    instead is only correct for a uniform grid and is badly wrong on a log sweep.
   let phaseSum = 0;
   let last = Math.atan2(reflection[0][1], reflection[0][0]);
   for (let i = 1; i < reflection.length; i++) {
@@ -187,9 +188,8 @@ export function portExtensionMeasure(reflection: Complex[], freqs: number[]): Po
     else if (d <= -Math.PI) d += 2 * Math.PI;
     phaseSum += d;
   }
-  const phase = phaseSum / (reflection.length - 1);
-  const df = freqs[1] - freqs[0];
-  const delay = df ? -phase / (2 * Math.PI * df) : 0;
+  const span = freqs[freqs.length - 1] - freqs[0];
+  const delay = span > 0 ? -phaseSum / (2 * Math.PI * span) : 0;
 
   // 2) Loss: y = 20·log10(|S11|) (round-trip, dB) regressed against x = √(f/fmax).
   //    y = α + β·x  with  y = -2·(DCloss + loss·x),  so DCloss = -α/2 and loss = -β/2.

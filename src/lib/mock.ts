@@ -7,7 +7,7 @@ export type Dut = "antenna" | "open" | "short" | "load" | "thru" | "isolation" |
 export const DUTS: Dut[] = ["antenna", "filter", "crystal", "cable", "rlc", "open", "short", "load", "thru", "isolation", "file"];
 
 /** A DUT described by an imported .s1p/.s2p sweep: frequencies ascending, one entry per point. */
-export interface SimFile { name: string; f: number[]; s11: Complex[]; s21: Complex[] }
+export interface SimFile { name: string; f: number[]; s11: Complex[]; s21: Complex[]; s12?: Complex[]; s22?: Complex[] }
 
 /** Linear interpolation of a complex trace at `f`, clamped outside the file's range. */
 function interp(freqs: number[], values: Complex[], f: number): Complex {
@@ -29,23 +29,24 @@ const Z0 = 50;
 const gammaOf = (z: Complex): Complex => C.div(C.sub(z, [Z0, 0]), C.add(z, [Z0, 0]));
 
 /** True S11/S21 of the simulated device under test. `file` replays an imported .s1p/.s2p sweep. */
-export function dutS(dut: Dut, f: number, file?: SimFile | null): { s11: Complex; s21: Complex } {
+export function dutS(dut: Dut, f: number, file?: SimFile | null): { s11: Complex; s21: Complex; s12: Complex; s22: Complex } {
   const w = 2 * Math.PI * f;
   switch (dut) {
     case "file": {
-      if (!file || !file.f.length) return { s11: [0, 0], s21: [0, 0] };
-      return { s11: interp(file.f, file.s11, f), s21: interp(file.f, file.s21, f) };
+      if (!file || !file.f.length) return { s11: [0, 0], s21: [0, 0], s12: [0, 0], s22: [0, 0] };
+      return { s11: interp(file.f, file.s11, f), s21: interp(file.f, file.s21, f), s12: interp(file.f, file.s12 ?? file.s21, f), s22: file.s22 ? interp(file.f, file.s22, f) : [0, 0] };
     }
-    case "open": return { s11: [1, 0], s21: [0, 0] };
-    case "short": return { s11: [-1, 0], s21: [0, 0] };
-    case "load": case "isolation": return { s11: [0, 0], s21: [0, 0] };
-    case "thru": return { s11: [0, 0], s21: [1, 0] };
+    case "open": return { s11: [1, 0], s21: [0, 0], s12: [0, 0], s22: [0, 0] };
+    case "short": return { s11: [-1, 0], s21: [0, 0], s12: [0, 0], s22: [0, 0] };
+    case "load": case "isolation": return { s11: [0, 0], s21: [0, 0], s12: [0, 0], s22: [0, 0] };
+    case "thru": return { s11: [0, 0], s21: [1, 0], s12: [1, 0], s22: [0, 0] };
     case "filter": {
       // 3rd-order-ish bandpass, 145 MHz centre, ~12 MHz bandwidth, 1.5 dB loss.
       const f0 = 145e6, bw = 12e6, x = (f / f0 - f0 / f) * (f0 / bw);
       const h = C.div([0.84, 0], [1 - 2 * x * x, 2 * x - x * x * x]);
       const s11 = C.sqrt(C.sub([1, 0], C.mul(h, h)));
-      return { s11: C.scale(s11, 0.97), s21: C.mul(h, C.expj(-w * 6e-9)) };
+      const s21 = C.mul(h, C.expj(-w * 6e-9));
+      return { s11: C.scale(s11, 0.97), s21, s12: C.scale(s21, 0.97), s22: C.scale(s11, 0.9) };
     }
     case "crystal": {
       // Series crystal in a 50 Ω through fixture: Rm 20 Ω, Lm 10 mH, fs ≈ 10 MHz, Cp 4 pF.
@@ -54,22 +55,23 @@ export function dutS(dut: Dut, f: number, file?: SimFile | null): { s11: Complex
       const zp: Complex = [0, -1 / (w * Cp)];
       const z = C.div(C.mul(zm, zp), C.add(zm, zp));
       const s21 = C.div([2 * Z0, 0], C.add(z, [2 * Z0, 0]));
-      return { s11: C.div(z, C.add(z, [2 * Z0, 0])), s21 };
+      return { s11: C.div(z, C.add(z, [2 * Z0, 0])), s21, s12: C.scale(s21, 0.985), s22: C.div(z, C.add(z, [2 * Z0, 0])) };
     }
     case "cable": {
       // 3 m of RG-58 (VF 0.66), open at the far end, ~0.1 dB/m/√(100 MHz).
       const len = 3, vf = 0.66, loss = 0.0115 * Math.sqrt(f / 100e6) * len;
       const t = (2 * w * len) / (3e8 * vf);
-      return { s11: C.polar(Math.pow(10, (-2 * loss) / 20), -t), s21: C.polar(Math.pow(10, -loss / 20), -t / 2) };
+      const s11 = C.polar(Math.pow(10, (-2 * loss) / 20), -t), s21 = C.polar(Math.pow(10, -loss / 20), -t / 2);
+      return { s11, s21, s12: C.scale(s21, 0.97), s22: C.polar(0.04, -t) };
     }
     case "rlc": {
       // 33 Ω + 120 nH + 47 pF series to ground.
       const z: Complex = [33, w * 120e-9 - 1 / (w * 47e-12)];
-      return { s11: gammaOf(z), s21: [0, 0] };
+      return { s11: gammaOf(z), s21: [0, 0], s12: [0, 0], s22: gammaOf(z) };
     }
     default: {
       const f0 = 435e6, R = 38, Q = 14, x = R * Q * (f / f0 - f0 / f);
-      return { s11: gammaOf([R, x]), s21: [0, 0] };
+      return { s11: gammaOf([R, x]), s21: [0, 0], s12: [0, 0], s22: [0, 0] };
     }
   }
 }

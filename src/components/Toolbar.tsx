@@ -69,7 +69,13 @@ export function Toolbar({ onMenu, menuOpen, onCalibrate }: { onMenu: () => void;
             title={(!hasWebSerial() && !hasWebUsb()) ? t("Web Serial needs Chrome or Edge") : ""}
           >{t("Connect")}</button>
           {offerUsb && <button disabled={status === "connecting"} onClick={() => connectUsb()}>{t("Try WebUSB")}</button>}
-          <button disabled={status === "connecting"} onClick={() => connectSimulator()}>{t("Simulator")}</button>
+          <select aria-label={t("Simulator")} value="" disabled={status === "connecting"} onChange={(e) => {
+            if (e.target.value) void connectSimulator(e.target.value === "two-port" ? "two-port" : "forward");
+          }}>
+            <option value="">{t("Simulator")}</option>
+            <option value="forward">LiteVNA</option>
+            <option value="two-port">LibreVNA</option>
+          </select>
         </>
       ) : (
         <>

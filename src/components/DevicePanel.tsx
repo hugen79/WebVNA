@@ -60,7 +60,7 @@ export function DevicePanel() {
           </>
         )}
         <div className="row" style={{ marginTop: 6 }}>
-          {libre ? (!isSimulator() && <button onClick={() => set({ bootloader: true })}>{t("Firmware update")}</button>) : <>
+          {libre ? (!isSimulator() && <button onClick={() => set({ bootloader: true, firmwareOpen: true, firmwareLibre: true, firmwareMismatch: false, firmwareOk: null, firmwareDeviceGone: false, firmwareMessage: "" })}>{t("Firmware update")}</button>) : <>
             <button disabled={!connected} onClick={() => readVbat()}>{t("Read battery")}</button>
             <button disabled={!connected} onClick={() => syncClock()}>{t("Set clock")}</button>
             <button disabled={!connected} onClick={() => screenshot()}>{t("Screenshot")}</button>
@@ -72,6 +72,9 @@ export function DevicePanel() {
           </div>
         )}
       </Section>
+
+      <Check checked={s.startContinuous} onChange={(v) => set({ startContinuous: v })}>{t("Run continuously after connecting")}</Check>
+      <p className="hint">{t("Start the continuous sweep automatically when the device connects")}</p>
 
       <Section title="Instrument">
         {libre ? (

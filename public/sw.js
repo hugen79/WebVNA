@@ -2,7 +2,7 @@
 // The JS/CSS bundles are content-hashed, so cache-first for those is safe; a new deploy
 // ships a new hash and the network-first navigation picks up the fresh index.html.
 
-const CACHE = "webvna-v2";
+const CACHE = "webvna-v3";
 const PRECACHE = [
   "./",
   "./index.html",
@@ -12,19 +12,19 @@ const PRECACHE = [
   "./icon-512.png",
   "./apple-touch-icon.png",
   "./help/index.html",
-  "./help/help.css",
-  "./help/manual-en.js",
-  "./help/manual-zh.js",
-  "./help/manual-es.js",
-  "./help/manual-fr.js",
-  "./help/manual-pt.js",
-  "./help/manual-ru.js",
-  "./help/manual-ja.js",
-  "./help/manual-ko.js",
-  "./help/manual-de.js",
-  "./help/manual-pl.js",
-  "./help/manual-uk.js",
-  "./help/manual-nl.js",
+  "./help/help.css?v=1.3.0",
+  "./help/manual-en.js?v=1.3.0",
+  "./help/manual-zh.js?v=1.3.0",
+  "./help/manual-es.js?v=1.3.0",
+  "./help/manual-fr.js?v=1.3.0",
+  "./help/manual-pt.js?v=1.3.0",
+  "./help/manual-ru.js?v=1.3.0",
+  "./help/manual-ja.js?v=1.3.0",
+  "./help/manual-ko.js?v=1.3.0",
+  "./help/manual-de.js?v=1.3.0",
+  "./help/manual-pl.js?v=1.3.0",
+  "./help/manual-uk.js?v=1.3.0",
+  "./help/manual-nl.js?v=1.3.0",
 ];
 
 self.addEventListener("install", (event) => {

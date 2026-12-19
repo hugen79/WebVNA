@@ -7,6 +7,8 @@ import type { Channel, FormatId } from "./lib/formats";
 import { FORMAT_BY_ID } from "./lib/formats";
 import type { SearchMode } from "./lib/analysis";
 import { DEFAULT_TDR, type TdrSettings } from "./lib/tdr";
+import { MIN_HZ } from "./lib/protocol";
+import { planNormal, planSweepSegments, planHasGaps, sanitizeSegments, SweepPlanError, MAX_SWEEP_POINTS, type SweepSegment, type SweepPlan } from "./lib/sweepPlan";
 import type { Dut, SimFile } from "./lib/mock";
 import type { Complex } from "./lib/complex";
 import type { SmithReadout } from "./display";
@@ -93,12 +95,23 @@ export interface State {
   /** Currently active family; settings are switched from this profile on device attach. */
   activeFamily: DeviceFamily | null;
   /** Family-specific instrument and stimulus configuration, excluding shared UI preferences. */
-  familySettings: Partial<Record<DeviceFamily, Partial<Pick<State, "start" | "stop" | "points" | "sweepMode" | "cwFreq" | "swAverage" | "ifAverage" | "nanoIfbw" | "powerHf" | "powerLf" | "power" | "channelsMode" | "deviceCal" | "kit" | "enhancedResponse" | "correction" | "calEnabled">>>>;
+  familySettings: Partial<Record<DeviceFamily, Partial<Pick<State, "start" | "stop" | "points" | "sweepMode" | "cwFreq" | "swAverage" | "ifAverage" | "nanoIfbw" | "powerHf" | "powerLf" | "power" | "channelsMode" | "deviceCal" | "kit" | "enhancedResponse" | "correction" | "calEnabled" | "startContinuous" | "segmentedSweep" | "segments">>>>;
   // connection
   status: ConnStatus;
   linkKind: string;
   offerUsb: boolean;
   bootloader: boolean;
+  /** Firmware dialog open (kept open after a flash or an unplug so its result stays visible). */
+  firmwareOpen: boolean;
+  /** Device kind the firmware dialog was opened for: true = LibreVNA, false = LiteVNA. */
+  firmwareLibre: boolean;
+  /** True when the LibreVNA firmware dialog is locked to a protocol mismatch. */
+  firmwareMismatch: boolean;
+  /** Firmware upload outcome: null = unknown/running, true = success, false = failure. */
+  firmwareOk: boolean | null;
+  /** The device disappeared while the firmware dialog was open. */
+  firmwareDeviceGone: boolean;
+  firmwareMessage: string;
   flashing: boolean;
   flashProgress: number;
   dfuOpen: boolean;
@@ -116,6 +129,14 @@ export interface State {
   points: number;
   sweepMode: SweepMode;
   cwFreq: number;
+  /** Start the continuous sweep automatically as soon as a device connects (per family). */
+  startContinuous: boolean;
+  /** A custom segmented sweep replaces the start/stop range while enabled. */
+  segmentedSweep: boolean;
+  /** Bands of the custom segmented sweep, in Hz (at most MAX_SWEEP_SEGMENTS). */
+  segments: SweepSegment[];
+  /** Bands of the custom segmented plan that produced `raw` (empty for normal sweeps). Runtime. */
+  dataPlan: SweepSegment[];
   swAverage: number;
   ifAverage: number;
   /** nanoVNA only: IF bandwidth in Hz (firmware `bandwidth` command). */
@@ -203,8 +224,8 @@ const defaultMarkers = (): Marker[] =>
 
 export const initialState: State = {
   lang: "en", langAuto: true, lastFamily: null, activeFamily: null, familySettings: {},
-  status: "disconnected", linkKind: "", offerUsb: false, bootloader: false, flashing: false, flashProgress: 0, dfuOpen: false, aboutOpen: false, ecalOpen: false, info: null, serial: "", vbat: null, simDut: "antenna", simFile: null,
-  start: 10e6, stop: 900e6, points: 201, sweepMode: "linear", cwFreq: 435e6, swAverage: 1, ifAverage: 1, nanoIfbw: 1000, libreIfbw: 1000, librePower: -10, libreTemperature: null, powerHf: 3, powerLf: 1, power: 255, channelsMode: 0, deviceCal: false,
+  status: "disconnected", linkKind: "", offerUsb: false, bootloader: false, firmwareOpen: false, firmwareLibre: false, firmwareMismatch: false, firmwareOk: null, firmwareDeviceGone: false, firmwareMessage: "", flashing: false, flashProgress: 0, dfuOpen: false, aboutOpen: false, ecalOpen: false, info: null, serial: "", vbat: null, simDut: "antenna", simFile: null,
+  start: 10e6, stop: 900e6, points: 201, sweepMode: "linear", cwFreq: 435e6, startContinuous: false, segmentedSweep: false, segments: [], dataPlan: [], swAverage: 1, ifAverage: 1, nanoIfbw: 1000, libreIfbw: 1000, librePower: -10, libreTemperature: null, powerHf: 3, powerLf: 1, power: 255, channelsMode: 0, deviceCal: false,
   running: false, continuous: false, progress: 0, sweepCount: 0, lastSweepMs: 0, raw: [], data: [], frozen: false,
   calWork: { freqs: null, meas: {}, thru11: null }, cal: null, terms: null, calInterp: false, calEnabled: true, kit: IDEAL_KIT, enhancedResponse: false, correction: NO_CORRECTION,
   traces: defaultTraces(), activeTrace: 0, memories: {}, refs: [], markers: defaultMarkers(), activeMarker: 0, deltaRef: null,
@@ -214,7 +235,7 @@ export const initialState: State = {
 };
 
 /** Keys persisted to localStorage (user settings, not data). */
-const FAMILY_KEYS = ["start", "stop", "points", "sweepMode", "cwFreq", "swAverage", "ifAverage", "nanoIfbw", "libreIfbw", "librePower", "powerHf", "powerLf", "power", "channelsMode", "deviceCal", "kit", "enhancedResponse", "correction", "calEnabled", "traces", "activeTrace", "markers", "activeMarker", "deltaRef", "tdr", "smithAdmittance", "smithReadout", "charts", "layout2", "layout3", "layout4", "chartLayout", "measure", "measureVf", "limit"] as const;
+const FAMILY_KEYS = ["start", "stop", "points", "sweepMode", "cwFreq", "startContinuous", "segmentedSweep", "segments", "swAverage", "ifAverage", "nanoIfbw", "libreIfbw", "librePower", "powerHf", "powerLf", "power", "channelsMode", "deviceCal", "kit", "enhancedResponse", "correction", "calEnabled", "traces", "activeTrace", "markers", "activeMarker", "deltaRef", "tdr", "smithAdmittance", "smithReadout", "charts", "layout2", "layout3", "layout4", "chartLayout", "measure", "measureVf", "limit"] as const;
 type FamilySettingKey = typeof FAMILY_KEYS[number];
 type FamilySettings = Pick<State, FamilySettingKey>;
 const SHARED_PERSIST: (keyof State)[] = ["showLog", "simDut", "simFile", "commsMonitor", "autoSaveName", "lang", "langAuto"];
@@ -234,7 +255,8 @@ function familyDefaults(family: DeviceFamily): FamilySettings {
   traces[4] = newTrace("s12", "logmag", TRACE_COLORS[4], 0);
   traces[5] = newTrace("s22", "logmag", TRACE_COLORS[5], 0);
   traces[6] = newTrace("s22", "smith", TRACE_COLORS[6], 1);
-  return { ...defaults, stop: 6e9, traces };
+  // The LibreVNA is meant to sweep by itself once it is connected.
+  return { ...defaults, stop: 6e9, traces, startContinuous: true };
 }
 const STORAGE_KEY = "webvna.settings.v1";
 
@@ -362,6 +384,11 @@ function loadPersisted(): Partial<State> {
     if (!usable) delete out.simFile;
   }
   if (out.simDut === "file" && !out.simFile) out.simDut = "antenna";
+  // Older profiles have no start_continuous / segmented bands: the family default above
+  // already supplied the LibreVNA setting, and malformed segments are dropped/clamped.
+  out.startContinuous = out.startContinuous === true;
+  out.segmentedSweep = out.segmentedSweep === true;
+  out.segments = sanitizeSegments(out.segments);
   const traces = out.traces ?? initialState.traces;
   const count = chartCount(out.chartLayout ?? initialState.chartLayout);
   out.traces = traces.map((trace) => trace.chart != null && trace.chart >= count ? { ...trace, chart: 0 } : trace);
@@ -529,7 +556,7 @@ export function activateFamily(family: DeviceFamily) {
   const selected = { ...familyDefaults(family), ...next[family] };
   selected.correction = { ...NO_CORRECTION, ...selected.correction };
   set({ ...selected, familySettings: next, activeFamily: family, lastFamily: family,
-    calWork: initialState.calWork, raw: [], data: [], memories: {}, maximizedChart: null });
+    calWork: initialState.calWork, raw: [], data: [], dataPlan: [], memories: {}, maximizedChart: null });
 }
 
 export function resetSettings() {
@@ -540,7 +567,8 @@ export function resetSettings() {
   if (family) profiles[family] = defaults;
   set({ ...defaults, familySettings: profiles, simDut: initialState.simDut, simFile: null,
     autoSaveName: initialState.autoSaveName, commsMonitor: false, showLog: false,
-    calWork: initialState.calWork, cal: null, terms: null, calInterp: false, memories: {}, refs: [], maximizedChart: null });
+    calWork: initialState.calWork, cal: null, terms: null, calInterp: false, raw: [], data: [], dataPlan: [],
+    memories: {}, refs: [], maximizedChart: null });
 }
 
 /** Collect the user-configurable settings (the keys that persist) as a plain object. */
@@ -556,5 +584,99 @@ export function applySettings(settings: Record<string, unknown>) {
   const patch: Partial<State> = {};
   for (const k of PERSIST) if (k in settings) (patch as Record<string, unknown>)[k] = settings[k];
   if (patch.correction) patch.correction = { ...NO_CORRECTION, ...(patch.correction as Correction) };
+  if ("segments" in patch) patch.segments = sanitizeSegments(patch.segments);
+  if ("segmentedSweep" in patch) patch.segmentedSweep = patch.segmentedSweep === true;
+  if ("startContinuous" in patch) patch.startContinuous = patch.startContinuous === true;
+  // Imported family profiles go through the same sanitising as the stored ones.
+  if (patch.familySettings && typeof patch.familySettings === "object") {
+    const next: State["familySettings"] = {};
+    for (const family of ["litevna", "nanovna", "librevna"] as const) {
+      const profile = patch.familySettings[family];
+      if (!profile || typeof profile !== "object") continue;
+      const clean = { ...profile, segments: sanitizeSegments(profile.segments) };
+      if ("segmentedSweep" in profile) clean.segmentedSweep = profile.segmentedSweep === true;
+      if ("startContinuous" in profile) clean.startContinuous = profile.startContinuous === true;
+      next[family] = clean;
+    }
+    patch.familySettings = next;
+  }
   set(patch);
+}
+
+
+/** Device family currently on screen (or the last recognized family). */
+export function activeDeviceFamily(s: State): DeviceFamily | null {
+  return s.activeFamily ?? s.lastFamily ?? familyForModel(s.info?.model);
+}
+
+/** Per-pass point limit of the connected device. While disconnected the family's profile
+ * default stands in (nanoVNA 401, LibreVNA 4501, LiteVNA 65535). */
+export function maxPointsPerPass(s: State): number {
+  if (s.info) return Math.max(2, Math.min(Math.floor(s.info.maxPoints), MAX_SWEEP_POINTS));
+  const family = activeDeviceFamily(s);
+  if (family === "nanovna") return 401;
+  if (family === "librevna") return 4501;
+  return MAX_SWEEP_POINTS;
+}
+
+/** Normal-sweep point limit: a nanoVNA family device may ask for more points than one
+ * device pass carries (up to 2001) and the sweep is spliced automatically. */
+export function normalPointLimit(s: State): number {
+  const device = maxPointsPerPass(s);
+  const family = activeDeviceFamily(s);
+  const nano = family === "nanovna" || (s.info?.model ?? "").toLowerCase().includes("nanovna");
+  return nano ? Math.max(device, 2001) : device;
+}
+
+/** Frequency range the connected device accepts (app-wide range when disconnected). */
+export function deviceFrequencyRange(s: State): [number, number] {
+  if (s.info && s.info.minHz > 0 && s.info.maxHz >= s.info.minHz) return [s.info.minHz, s.info.maxHz];
+  return [MIN_HZ, 9e9];
+}
+
+/** Validate and plan the configured custom segmented sweep against the device limits. */
+export function segmentPlan(s: State): SweepPlan {
+  const [lo, hi] = deviceFrequencyRange(s);
+  for (const seg of s.segments) {
+    if (seg.start < lo || seg.stop > hi) throw new SweepPlanError("A sweep segment lies outside the device's frequency range.");
+  }
+  return planSweepSegments(s.segments, maxPointsPerPass(s));
+}
+
+/** The plan the current stimulus settings ask for: custom bands while segmented mode is
+ * on, otherwise a normal linear/log/zero-span plan for the device's per-pass limit. */
+export function currentSweepPlan(s: State): SweepPlan {
+  if (s.segmentedSweep) return segmentPlan(s);
+  const cwHz = s.sweepMode === "cw" ? s.cwFreq : s.start;
+  return planNormal(s.start, s.stop, s.points, s.sweepMode, cwHz, maxPointsPerPass(s));
+}
+
+export function segmentedGapped(s: State): boolean {
+  if (!s.segmentedSweep) return false;
+  try { return planHasGaps(segmentPlan(s)); } catch { return false; }
+}
+
+/** Effective TDR switch: a gapped segmented plan disables TDR because it would
+ * interpolate the unmeasured bands. */
+export function tdrEnabled(s: State): boolean {
+  return s.tdr.enabled && !segmentedGapped(s);
+}
+
+/** Bands that drive the compressed chart x axis. Only a custom segmented plan removes
+ * unswept gaps; the plan of the trace on screen is used once data exists, so editing the
+ * editor never remaps the displayed trace. */
+export function chartPlan(s: State): SweepSegment[] {
+  if (!s.segmentedSweep) return [];
+  if (s.raw.length) return s.dataPlan;
+  try { return currentSweepPlan(s).segments; } catch { return []; }
+}
+
+/** A new band for the segmented editor: the current range clamped to the device and the
+ * default point count. */
+export function defaultSegment(s: State): SweepSegment {
+  const [lo, hi] = deviceFrequencyRange(s);
+  let start = Math.min(Math.max(s.start, lo), hi);
+  let stop = Math.min(Math.max(s.stop, lo), hi);
+  if (start >= stop) { start = lo; stop = Math.max(lo + 1, hi); }
+  return { start, stop, points: Math.max(2, Math.min(101, maxPointsPerPass(s))) };
 }

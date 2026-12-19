@@ -43,6 +43,14 @@ describe("LibreVNA driver mock integration",()=>{
     await v.setIfbw(1200);await v.setPower(-10);const points=await v.sweep(1_000_000,3_000_000,3);expect(points.map(p=>p.f)).toEqual([1_000_000,2_000_000,3_000_000]);expect(points[0].s11).toEqual([.25,0]);expect(points[0].s21).toEqual([.5,0]);expect(points[0].s12).toEqual([.25,0]);expect(points[0].s22).toEqual([.5,0]);
     const settings=link.requests.find(x=>x.type===LV_PACKET.SweepSettings)!,d=new DataView(settings.payload.buffer,settings.payload.byteOffset);expect(d.getUint32(18,true)).toBe(1200);expect(d.getInt16(22,true)).toBe(-1000);await v.close();
   });
+  it("configures standby and triggers one sweep per round",async()=>{
+    const link=new MockLibreLink(),v=new LibreVNA(link as never,"mock");await v.init();
+    await v.sweep(1_000_000,3_000_000,3);
+    const settings=link.requests.filter(x=>x.type===LV_PACKET.SweepSettings)[0];
+    expect(settings.payload[24]&1, "standby bit in the configuration byte").toBe(1);
+    expect(link.requests.some(x=>x.type===LV_PACKET.InitiateSweep),"the round is triggered").toBe(true);
+    await v.close();
+  });
   it("reuses identical settings and resets missing points at the next cycle",async()=>{const link=new MockLibreLink(),v=new LibreVNA(link as never,"mock");await v.init();link.omitPointOnce=1;link.duplicateCycle=true;const first=await v.sweep(1_000_000,3_000_000,3);expect(first).toHaveLength(3);expect(link.requests.filter(x=>x.type===LV_PACKET.SweepSettings)).toHaveLength(1);await v.close();});
   it("throws AbortError for an already aborted sweep",async()=>{const v=new LibreVNA(new MockLibreLink() as never,"mock");await v.init();const c=new AbortController();c.abort();await expect(v.sweep(1,2,2,{signal:c.signal})).rejects.toBeInstanceOf(AbortError);await v.close();});
   it("completes a zero-span (CW) sweep whose datapoints carry timestamps instead of frequencies",async()=>{

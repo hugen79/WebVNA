@@ -235,17 +235,4 @@ export class LiteVNA {
   }
 }
 
-/** Build the segment list for a sweep plan (linear, CW, or approximated logarithmic). */
-export function planSegments(start: number, stop: number, points: number, mode: "linear" | "log" | "cw", cwHz?: number) {
-  if (mode === "cw") { const f = cwHz ?? start; return [{ start: f, stop: f, points }]; }
-  if (mode === "linear" || points < 4 || start <= 0 || stop <= start) return [{ start, stop, points }];
-  // Log: geometric points grouped into short linear runs (the device only sweeps linearly).
-  const freqs = Array.from({ length: points }, (_, i) => start * Math.pow(stop / start, i / (points - 1)));
-  const per = Math.max(2, Math.min(64, Math.round(points / 24)));
-  const segs: { start: number; stop: number; points: number }[] = [];
-  for (let i = 0; i < points; i += per) {
-    const n = Math.min(per, points - i);
-    segs.push({ start: Math.round(freqs[i]), stop: Math.round(freqs[i + n - 1]), points: n });
-  }
-  return segs;
-}
+export { planSegments } from "./sweepPlan";

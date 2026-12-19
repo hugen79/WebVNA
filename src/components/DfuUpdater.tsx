@@ -109,6 +109,7 @@ export function DfuUpdater() {
                   <button disabled={flashing} onClick={() => inputRef.current?.click()}>
                     {image ? image.fileName : t("Choose firmware file")}
                   </button>
+                  {image && <button className="small" disabled={flashing} onClick={() => { setImage(null); if (inputRef.current) inputRef.current.value = ""; }} aria-label={t("Clear")}>{t("Clear")}</button>}
                   <button className="primary" disabled={flashing || !image} onClick={flash}>{t("Flash firmware")}</button>
                 </div>
                 <label className="row" style={{ gap: 6, marginTop: 6 }}>

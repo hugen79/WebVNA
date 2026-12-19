@@ -19,6 +19,22 @@ export function isH4(banner: string): boolean {
   return /NanoVNA-?H\s*4/i.test(banner);
 }
 
+/** True when the firmware identifies itself as a DipStick build (a portrait-screen variant
+ * that keeps the H4 board but only sweeps fewer points). */
+export function isDipStick(text: string): boolean {
+  const lower = text.toLowerCase();
+  return lower.includes("dipstick") || lower.includes("dude tested edition");
+}
+
+/** Maximum sweep points the firmware reports in its info banner, e.g. `[p:401, ...]`. The
+ * first `p:` word match wins and an out-of-range value falls back to the board rating. */
+export function reportedMaxPoints(text: string, fallback: number): number {
+  const m = /(?:^|[^A-Za-z0-9_])p:(\d+)(?![A-Za-z0-9_])/.exec(text);
+  if (!m) return fallback;
+  const v = Number(m[1]);
+  return v >= 2 && v <= 65535 ? v : fallback;
+}
+
 // IF bandwidth menu of the firmware GUI: fixed divisors of the ADC rate
 // (AUDIO_ADC_FREQ / AUDIO_SAMPLES_COUNT), see nanovna.h and menu_bandwidth in ui.c.
 // The shell command takes the divisor minus one, not Hz.
@@ -97,11 +113,12 @@ export class NanoVNA {
   init(): Promise<DeviceInfo> {
     return this.exclusive(async () => {
       const banner = (await this.cmd("info")).join("\n");
-      const model = isH4(banner) ? "NanoVNA-H4" : "NanoVNA-H";
-      let fwMajor = 0, fwMinor = 0, fwPatch = 0;
+      let model = isH4(banner) ? "NanoVNA-H4" : "NanoVNA-H";
+      let fwMajor = 0, fwMinor = 0, fwPatch = 0, versionText = "";
       try {
-        const v = (await this.cmd("version"))[0] ?? "";
-        const m = v.match(/(\d+)\.(\d+)(?:\.(\d+))?/);
+        const lines = await this.cmd("version");
+        versionText = lines.join("\n");
+        const m = (lines[0] ?? "").match(/(\d+)\.(\d+)(?:\.(\d+))?/);
         if (m) { fwMajor = +m[1]; fwMinor = +m[2]; fwPatch = +(m[3] ?? 0); }
       } catch { /* optional */ }
       const ver = fwMajor * 1_000_000 + fwMinor * 1000 + fwPatch;
@@ -116,11 +133,17 @@ export class NanoVNA {
           this.ifbw = hz;
         }
       } catch { /* older firmware has no bandwidth command */ }
+      // The firmware reports its real per-pass limit as `[p:NNN, ...]`; DipStick keeps the H4
+      // board but sweeps fewer points, so the reported value wins over the board rating.
+      const firmwareText = `${banner}\n${versionText}`;
+      const fallback = model === "NanoVNA-H4" ? 401 : 101;
+      const maxPoints = reportedMaxPoints(firmwareText, fallback);
+      if (isDipStick(firmwareText)) model = `${model} (DipStick)`;
       this.info = {
         variant: 0, protocol: 0, hardware: 0, fwMajor, fwMinor, model,
         // The H4 is rated to 1.5 GHz and usually still sweeps to 2 GHz, so allow hand entry up to 2 GHz
         // but keep the "Full range" preset at the rated 1.5 GHz.
-        maxPoints: model === "NanoVNA-H4" ? 401 : 101, minHz: MIN_HZ, maxHz: 2e9, sweepMaxHz: 1.5e9,
+        maxPoints, minHz: MIN_HZ, maxHz: 2e9, sweepMaxHz: 1.5e9,
       };
       return this.info;
     });

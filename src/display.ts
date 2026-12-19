@@ -4,7 +4,8 @@ import { channelValue, type SweepPoint } from "./lib/litevna";
 import { FORMAT_BY_ID, impedance, reactanceComponent, traceValues, type FormatId } from "./lib/formats";
 import { timeDomain } from "./lib/tdr";
 import { niceStep, si } from "./lib/units";
-import type { State, Trace, TraceScale, LimitPoint } from "./store";
+import { chartPlan, tdrEnabled, type State, type Trace, type TraceScale, type LimitPoint } from "./store";
+import { XMap } from "./lib/sweepPlan";
 import { tr } from "./i18n";
 
 /** SWR above this is "fully mismatched" (|Γ| > 0.935); auto scale doesn't zoom out further. */
@@ -61,7 +62,8 @@ export function autoScale(y: ArrayLike<number>, divisions = 12, opt: { floor?: n
 /** Rectangular series for every trace shown in the given chart slot (or all charts when omitted). */
 export function rectSeries(s: State, chartIndex?: number): { series: Series[]; xKind: "freq" | "distance" | "time"; xUnit: string } {
   const series: Series[] = [];
-  const tdr = s.tdr.enabled;
+  const tdr = tdrEnabled(s);
+  const xmap = new XMap(chartPlan(s));
   const xKind = tdr ? s.tdr.xAxis : "freq";
   const tdrChannels = new Set<string>();
   s.traces.forEach((t, ti) => {
@@ -70,9 +72,15 @@ export function rectSeries(s: State, chartIndex?: number): { series: Series[]; x
     const sets: { data: SweepPoint[]; label: string; dashed: boolean; color: string; primary: boolean }[] = [];
     const d = traceData(s, t);
     if (d.length) sets.push({ data: d, label: "", dashed: false, color: t.color, primary: true });
-    if (t.memory && t.math === "off" && s.memories[t.memory]) sets.push({ data: s.memories[t.memory]!, label: ` ${tr("mem {0}", t.memory)}`, dashed: true, color: t.color, primary: false });
+    if (t.memory && t.math === "off" && s.memories[t.memory]) {
+      const kept = xmap.keepMeasured(s.memories[t.memory]!) ?? s.memories[t.memory]!;
+      sets.push({ data: kept, label: ` ${tr("mem {0}", t.memory)}`, dashed: true, color: t.color, primary: false });
+    }
     if (ti === s.activeTrace)
-      for (const r of s.refs) if (r.visible && (t.channel === "s11" || r.ports === 2)) sets.push({ data: r.data, label: ` ${r.name}`, dashed: true, color: r.color, primary: false });
+      for (const r of s.refs) if (r.visible && (t.channel === "s11" || r.ports === 2)) {
+        const kept = xmap.keepMeasured(r.data) ?? r.data;
+        sets.push({ data: kept, label: ` ${r.name}`, dashed: true, color: r.color, primary: false });
+      }
     for (const set of sets) {
       if (tdr) {
         const r = timeDomain(set.data, t.channel, s.tdr);

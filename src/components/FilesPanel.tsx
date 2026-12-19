@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useStore, set, resetSettings } from "../store";
-import { exportData, importTouchstoneFile, chooseAutoSaveDir, exportSettings, importSettings, clearCalibrationProfiles, applyDeviceSettings, restartIfRunning, recompute } from "../controller";
+import { exportData, importTouchstoneFile, chooseAutoSaveDir, exportSettings, importSettings, clearActiveCalibration, clearSavedCalibrations, applyDeviceSettings, restartIfRunning, recompute } from "../controller";
 import { canInstall, installApp, onInstallChange } from "../lib/installPrompt";
 import { Check, Section, Select, LangSelect } from "./inputs";
 import { useT } from "../i18n";
@@ -12,6 +12,12 @@ export function FilesPanel() {
   const [confirmReset, setConfirmReset] = useState(false);
   const [installable, setInstallable] = useState(canInstall());
   useEffect(() => onInstallChange(() => setInstallable(canInstall())), []);
+  // The confirmation click stays armed for ten seconds, then the button returns to "Reset all settings".
+  useEffect(() => {
+    if (!confirmReset) return;
+    const id = setTimeout(() => setConfirmReset(false), 10000);
+    return () => clearTimeout(id);
+  }, [confirmReset]);
   const has = s.data.length > 0;
   return (
     <div>
@@ -58,15 +64,18 @@ export function FilesPanel() {
           </label>
         </div>
         <button className="danger" onClick={() => {
-          // Erasing the saved calibrations is irreversible, so it takes a second click.
-          if (!confirmReset) { setConfirmReset(true); return; }
-          setConfirmReset(false);
+          // The first click resets this device family's settings and its active calibration; a
+          // second click within ten seconds also erases its saved calibration slots (irreversible).
           resetSettings();
-          clearCalibrationProfiles();
+          clearActiveCalibration();
           recompute();
           restartIfRunning();
           void applyDeviceSettings();
+          if (!confirmReset) { setConfirmReset(true); return; }
+          setConfirmReset(false);
+          clearSavedCalibrations();
         }}>{t(confirmReset ? "Click again to erase saved calibrations too" : "Reset all settings")}</button>
+        <p className="hint">{t("Only this device type and the general settings are reset; its active calibration is cleared too.")}</p>
         <p className="hint">{t("Settings and saved calibrations are kept in this browser.")}</p>
       </Section>
       {installable && (

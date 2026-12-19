@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NanoVNA, isH4, ifbwChoices } from "./nanovna";
+import { NanoVNA, isH4, isDipStick, reportedMaxPoints, ifbwChoices } from "./nanovna";
 import { DATA_MODE } from "./protocol";
 import { LinkBase } from "./links";
 
@@ -32,7 +32,34 @@ describe("isH4", () => {
   });
 });
 
+describe("reported point limit", () => {
+  it("uses the firmware [p:NNN] field and falls back to the board rating", () => {
+    expect(reportedMaxPoints("Version: 1.2.52 [p:401, IF:12k]", 101)).toBe(401);
+    expect(reportedMaxPoints("NanoVNA-H4 Version: 1.2.14", 401)).toBe(401);
+    expect(reportedMaxPoints("NanoVNA-H Version: 1.2.14", 101)).toBe(101);
+    expect(reportedMaxPoints("Version: 1.2.52 [p:70000]", 401)).toBe(401);
+    expect(reportedMaxPoints("gp:999 Version: 1.2.52", 401)).toBe(401);
+    expect(reportedMaxPoints("Version: 1.2.52 [p:1, IF:12k]", 401)).toBe(401);
+  });
+  it("recognises DipStick builds", () => {
+    expect(isDipStick("NanoVNA-H4 DipStick 1.2.45")).toBe(true);
+    expect(isDipStick("Dude Tested edition")).toBe(true);
+    expect(isDipStick("NanoVNA-H 4.3")).toBe(false);
+  });
+});
+
 describe("NanoVNA driver", () => {
+  it("adopts the firmware-reported point limit and DipStick name", async () => {
+    const link = new MockTextLink((cmd) => {
+      if (cmd === "info") return "NanoVNA-H4\r\n";
+      if (cmd === "version") return "Version: 1.2.45 [p:201, IF:12k]\r\nDipStick\r\n";
+      return "";
+    });
+    const vna = new NanoVNA(link);
+    const info = await vna.init();
+    expect(info.model).toBe("NanoVNA-H4 (DipStick)");
+    expect(info.maxPoints).toBe(201);
+  });
   it("uses scan_mask for modern firmware (H4)", async () => {
     const link = new MockTextLink((cmd) => {
       if (cmd === "info") return "NanoVNA-H 4.3\r\n";

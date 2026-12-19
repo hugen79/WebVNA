@@ -66,4 +66,45 @@ describe("settings persistence", () => {
     expect(chartShows("smith", "logmag")).toBe(false);
     expect(chartShows("off", "logmag")).toBe(false);
   });
+  it("persists segmented bands and the per-family run-continuously setting", async () => {
+    vi.resetModules();
+    localStorage.clear();
+    const { activateFamily, get, set } = await import("../store");
+    activateFamily("nanovna");
+    set({ segmentedSweep: true, segments: [{ start: 1_000_000, stop: 10_000_000, points: 21 }], startContinuous: true });
+    expect(get().segmentedSweep).toBe(true);
+    vi.resetModules();
+    const reloaded = await import("../store");
+    expect(reloaded.get().segmentedSweep).toBe(true);
+    expect(reloaded.get().segments).toEqual([{ start: 1_000_000, stop: 10_000_000, points: 21 }]);
+    expect(reloaded.get().startContinuous).toBe(true);
+    reloaded.activateFamily("litevna");
+    expect(reloaded.get().startContinuous).toBe(false);
+  });
+
+  it("offers the LibreVNA family default (run continuously) for older profiles", async () => {
+    vi.resetModules();
+    localStorage.clear();
+    mem["webvna.settings.v1"] = JSON.stringify({
+      activeFamily: "librevna", lastFamily: "librevna",
+      familySettings: { librevna: {} },
+      start: 6e6, stop: 5e9,
+    });
+    const { get } = await import("../store");
+    expect(get().startContinuous).toBe(true);
+    expect(get().segmentedSweep).toBe(false);
+    expect(get().segments).toEqual([]);
+  });
+
+  it("drops malformed saved bands and clamps point counts", async () => {
+    vi.resetModules();
+    localStorage.clear();
+    mem["webvna.settings.v1"] = JSON.stringify({
+      activeFamily: "litevna", lastFamily: "litevna",
+      familySettings: { litevna: { segments: [{ start: 1e6, stop: 1e7, points: 1 }, { start: "bad", stop: 2e7, points: 11 }, { start: 2e7, stop: 3e7, points: 999999 }] } },
+    });
+    const { get } = await import("../store");
+    expect(get().segments).toEqual([{ start: 1e6, stop: 1e7, points: 2 }, { start: 2e7, stop: 3e7, points: 65535 }]);
+  });
+
 });

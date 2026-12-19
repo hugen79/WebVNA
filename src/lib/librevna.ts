@@ -91,7 +91,7 @@ export class LibreVNALink extends LinkBase {
 export class LibreVNA {
   readonly link:LinkBase; info:LibreVNADriverInfo|null=null; temperature:number|null=null;
   stats:LibreVNAStats={records:0,badChecksum:0,sweeps:0,lastSweepMs:0};
-  private frames=new LibreVNAFrameReader(); private queue:Promise<unknown>=Promise.resolve(); private serial=""; private powerCdbm=0; private ifbw=1000; private running=false; private protocolMismatch:{device:number;host:number}|null=null; private runningSettings:Uint8Array|null=null;
+  private frames=new LibreVNAFrameReader(); private queue:Promise<unknown>=Promise.resolve(); private serial=""; private powerCdbm=0; private ifbw=1000; private running=false; private protocolMismatch:{device:number;host:number}|null=null; private runningSettings:Uint8Array|null=null; private standbyOk=true;
   constructor(link:LinkBase,serial:string){this.link=link;this.serial=serial;}
   static async open(dev:USBDevice):Promise<LibreVNA>{ const link=new LibreVNALink(); const v=new LibreVNA(link,dev.serialNumber||""); try{await link.open(dev);return v;}catch(e){await link.close();throw e;} }
   exclusive<T>(fn:()=>Promise<T>):Promise<T>{const r=this.queue.then(fn,fn);this.queue=r.catch(()=>undefined);return r;}
@@ -131,7 +131,24 @@ export class LibreVNA {
     const b=new Uint8Array(31),d=new DataView(b.buffer), n=Math.max(1,Math.min(this.info?.maxPoints ?? 65535,Math.floor(s.points)));
     // The firmware subtracts f_stop - f_start as unsigned, so a reversed span would wrap around.
     const start=Math.max(0,Math.round(s.start)), stop=Math.max(start,Math.round(s.stop));
-    d.setBigUint64(0,BigInt(start),true);d.setBigUint64(8,BigInt(stop),true);d.setUint16(16,n,true);d.setUint32(18,this.ifbw,true);d.setInt16(22,this.powerCdbm,true);b[24]=0x0c;d.setUint16(25,0x2441,true);d.setInt16(27,this.powerCdbm,true);d.setUint16(29,0,true);return {bytes:b,n,start,stop};
+    d.setBigUint64(0,BigInt(start),true);d.setBigUint64(8,BigInt(stop),true);d.setUint16(16,n,true);d.setUint32(18,this.ifbw,true);d.setInt16(22,this.powerCdbm,true);b[24]=this.standbySupported()?0x0d:0x0c;d.setUint16(25,0x2441,true);d.setInt16(27,this.powerCdbm,true);d.setUint16(29,0,true);return {bytes:b,n,start,stop};
+  }
+  /** Standby operation (protocol 13+) is turned off for the session when a firmware rejects the trigger. */
+  private standbySupported(){return this.standbyOk&&(this.info?.protocol??0)>=13;}
+  /** Trigger one sweep on a standby-configured device; returns its first datapoint or null when the
+   * firmware no longer accepts the trigger (it timed out to idle or does not implement it). */
+  private async initiateSweep(o:LibreVNASweepOptions):Promise<LibreVNAFrame|null>{
+    await this.packet("InitiateSweep",new Uint8Array());
+    const end=Date.now()+1000;
+    for(;;){
+      if(o.signal?.aborted){await this.stopUnlocked();throw new AbortError();}
+      const left=end-Date.now();if(left<=0)return null;
+      let f:LibreVNAFrame;
+      try{f=await this.nextFrame(left);}catch(error){if(this.link.closed)throw error;if(Date.now()>=end)return null;continue;}
+      if(f.type==="Datapoint")return f;
+      if(f.type==="Nack")return null;
+      if(f.type==="DeviceStatus")this.applyStatus(f.payload);
+    }
   }
   private async ensureSweep(s:{start:number;stop:number;points:number}){
     const {bytes,n,start,stop}=this.makeSweepSettings(s);
@@ -140,7 +157,25 @@ export class LibreVNA {
   }
   private point(p:ReturnType<typeof parseDatapoint>):LibreVNAPoint|null{if(!p)return null;const a=datapointRatio(p,0,1),b=datapointRatio(p,0,2),c=datapointRatio(p,1,1),d=datapointRatio(p,1,2);if(!a||!b||!c||!d)return null;return {f:p.frequency,s11:a,s21:b,s12:c,s22:d};}
   private async sweepOne(s:{start:number;stop:number;points:number},o:LibreVNASweepOptions,prefix:LibreVNAPoint[]):Promise<LibreVNAPoint[]>{
-    const {n,start,stop}=await this.ensureSweep(s), pts:(LibreVNAPoint|undefined)[]=new Array(n), step=n>1?(stop-start)/(n-1):0;
+    let {n,start,stop}=await this.ensureSweep(s);
+    // Standby operation: ask for exactly one sweep instead of waiting for a free-running stream
+    // to reach point 0 again. A rejected or silent trigger reconfigures once and retries; when
+    // that fails too, standby is disabled for the session and the old free-running handoff is used.
+    let firstFrame:LibreVNAFrame|null=null;
+    if(this.standbySupported()){
+      firstFrame=await this.initiateSweep(o);
+      if(!firstFrame){
+        this.runningSettings=null;
+        ({n,start,stop}=await this.ensureSweep(s));
+        firstFrame=await this.initiateSweep(o);
+        if(!firstFrame){
+          this.standbyOk=false;
+          this.runningSettings=null;
+          ({n,start,stop}=await this.ensureSweep(s));
+        }
+      }
+    }
+    const pts:(LibreVNAPoint|undefined)[]=new Array(n), step=n>1?(stop-start)/(n-1):0;
     // Equal start/stop puts the firmware in zero-span mode: datapoints then carry a timestamp in
     // the frequency field, so the frequency check has to be skipped for them.
     const zeroSpan=start===stop;
@@ -151,8 +186,11 @@ export class LibreVNA {
       if (o.signal?.aborted) { await this.stopUnlocked(); throw new AbortError(); }
       if (Date.now() >= deadline) { await this.stopUnlocked(); throw new Error(`LibreVNA sweep incomplete: received ${got} of ${n} points.`); }
       let f: LibreVNAFrame;
-      try { f = await this.nextFrame(Math.min(deadline, Date.now() + 1000)); }
-      catch (error) { if (this.link.closed) throw error; continue; }
+      if (firstFrame) { f = firstFrame; firstFrame = null; }
+      else {
+        try { f = await this.nextFrame(Math.min(deadline, Date.now() + 1000)); }
+        catch (error) { if (this.link.closed) throw error; continue; }
+      }
       if (f.type === "DeviceStatus") { this.applyStatus(f.payload); continue; }
       if (f.type !== "Datapoint") continue;
       const dp=parseDatapoint(f.payload);if(!dp||dp.index>=n)continue;if(dp.index===0){if(started&&got<n){pts.fill(undefined);got=0;last=Date.now();}started=true;}else if(!started)continue;if(pts[dp.index])continue;

@@ -1,5 +1,5 @@
-import { useMemo } from "react";
-import { useStore, set, updateTrace, setTraceFormat, setTraceChart, setTraceChannel, setChartLayout, formatAllowed, MEMORY_SLOTS, type MemorySlot, type ChartLayout } from "../store";
+import { useEffect, useMemo } from "react";
+import { useStore, set, updateTrace, setTraceFormat, setTraceChart, setTraceChannel, setChartLayout, formatAllowed, MEMORY_SLOTS, segmentedGapped, tdrEnabled, type MemorySlot, type ChartLayout } from "../store";
 import { FORMATS, FORMAT_BY_ID, type Channel, type FormatId } from "../lib/formats";
 import { Check, Num, Section, Select, Field, SIInput } from "./inputs";
 import { storeMemory, clearMemory } from "../controller";
@@ -39,6 +39,12 @@ export function DisplayPanel() {
   const tl = useT();
   const t = s.traces[s.activeTrace];
   const fd = FORMAT_BY_ID[t.format];
+  const gapped = segmentedGapped(s);
+  // A custom segmented plan with gaps would have its unswept bands interpolated into a false
+  // time response; TDR cannot be used until the gaps are closed or segmented mode is turned off.
+  useEffect(() => {
+    if (gapped && s.tdr.enabled) set({ tdr: { ...s.tdr, enabled: false } });
+  }, [gapped, s.tdr]);
   const gridSupported = typeof CSS !== "undefined" && typeof CSS.supports === "function" && CSS.supports("display", "grid");
   const autoNow = () => {
     const se = rectSeries(s).series.find((x) => x.traceIndex === s.activeTrace && x.primary);
@@ -127,7 +133,9 @@ export function DisplayPanel() {
       </Section>
 
       <Section title="Time domain (TDR / DTF)">
-        <Check checked={s.tdr.enabled} onChange={(v) => set({ tdr: { ...s.tdr, enabled: v } })}>{tl("Transform rectangular traces to time domain")}</Check>
+        <Check checked={tdrEnabled(s)} disabled={gapped} title={gapped ? tl("TDR is disabled while a segmented sweep has gaps between bands") : undefined}
+          onChange={(v) => set({ tdr: { ...s.tdr, enabled: v } })}>{tl("Transform rectangular traces to time domain")}</Check>
+        {gapped && <p className="hint warn-text">{tl("TDR is disabled while a segmented sweep has gaps between bands")}</p>}
         <div className="grid2" style={{ marginTop: 6 }}>
           <Field label="Mode">
             <Select value={s.tdr.mode} ariaLabel="Transform mode" options={[["lowpass_impulse", tl("Low-pass impulse")], ["lowpass_step", tl("Low-pass step")], ["bandpass", tl("Band-pass")]] as [TdrMode, string][]}

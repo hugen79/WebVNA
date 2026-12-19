@@ -6,7 +6,7 @@ export const LIBREVNA_USB_IDS = [
   { vendorId: 0x1209, productId: 0x4121 },
 ] as const;
 export const LIBREVNA_USB_FILTERS: USBDeviceFilter[] = LIBREVNA_USB_IDS.map(({ vendorId, productId }) => ({ vendorId, productId }));
-export const LV_PACKET = { SweepSettings: 2, DeviceInfo: 5, FirmwarePacket: 6, Ack: 7, ClearFlash: 8, PerformFirmwareUpdate: 9, Nack: 10, RequestDeviceInfo: 15, SetIdle: 20, DeviceStatus: 25, RequestDeviceStatus: 26, Datapoint: 27 } as const;
+export const LV_PACKET = { SweepSettings: 2, DeviceInfo: 5, FirmwarePacket: 6, Ack: 7, ClearFlash: 8, PerformFirmwareUpdate: 9, Nack: 10, RequestDeviceInfo: 15, SetIdle: 20, DeviceStatus: 25, RequestDeviceStatus: 26, Datapoint: 27, InitiateSweep: 32 } as const;
 export type LibreVNAPacketType = keyof typeof LV_PACKET | `Unknown${number}`;
 export interface LibreVNAFrame { type: LibreVNAPacketType; payload: Uint8Array }
 

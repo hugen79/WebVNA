@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { useStore, set, updateMarker } from "../store";
+import { useStore, set, updateMarker, chartPlan, tdrEnabled } from "../store";
 import { rectSeries, cssVar, valueText, limitOutcome, type Series } from "../display";
 import { useCanvas } from "../hooks/useCanvas";
 import { fmtHz, fmtHzShort, si } from "../lib/units";
@@ -8,6 +8,7 @@ import { restartIfRunning } from "../controller";
 import { ChartTools } from "./ChartTools";
 import { ScaleTools } from "./ScaleTools";
 import { useT, tr } from "../i18n";
+import { XMap } from "../lib/sweepPlan";
 
 const DIV_Y = 12, DIV_X = 10;
 const M = { l: 62, r: 58, t: 40, b: 56 };
@@ -17,10 +18,17 @@ export const RECT_MARGINS = M;
 export function RectChart({ chartIndex, onMarkers, layer = false }: { chartIndex: number; onMarkers: () => void; layer?: boolean }) {
   const s = useStore();
   const tl = useT();
-  const { data, traces, activeTrace, memories, refs, tdr, markers, activeMarker, deltaRef, sweepMode, maximizedChart, limit, lang } = s;
+  const { data, traces, activeTrace, memories, refs, markers, activeMarker, deltaRef, sweepMode, maximizedChart, limit, lang } = s;
+  // A gapped segmented plan disables TDR even when the stored switch is still on.
+  const tdr = { ...s.tdr, enabled: tdrEnabled(s) };
   const { series, xKind } = useMemo(() => rectSeries(s, chartIndex),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [data, traces, activeTrace, memories, refs, tdr, lang, chartIndex]);
+    [data, traces, activeTrace, memories, refs, s.tdr, s.segmentedSweep, s.segments, s.dataPlan, s.raw.length, lang, chartIndex]);
+  // Frequency mapping of a custom segmented plan: unswept gaps are removed from the axis.
+  const chartSegments = chartPlan(s);
+  const chartKey = chartSegments.map((seg) => `${seg.start}/${seg.stop}/${seg.points}`).join(";");
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const xmap = useMemo(() => new XMap(chartSegments), [chartKey]);
   const limitTrace = limit.enabled ? traces[limit.trace] : null;
   const limitHere = limitTrace != null && limitTrace.chart === chartIndex && !FORMAT_BY_ID[limitTrace.format].circular;
   const lim = useMemo(() => (limitHere ? limitOutcome(s) : null),
@@ -32,6 +40,14 @@ export function RectChart({ chartIndex, onMarkers, layer = false }: { chartIndex
   const wrap = useRef<HTMLDivElement>(null);
 
   const xr = useMemo(() => {
+    // A custom segmented plan drives the frequency axis: its bands bound the plot. A gapped
+    // plan compresses the unswept bands away and uses its own ticker below.
+    if (xKind === "freq" && xmap.isActive()) {
+      const first = xmap.bands()[0], last = xmap.bands()[xmap.bands().length - 1];
+      const lo = first.start, hi = last.stop;
+      const log = !xmap.isCompressed() && sweepMode === "log" && lo > 0;
+      return { lo, hi, log, zero: false };
+    }
     // Zero span: CW mode (every point on the CW frequency) or start == stop. All samples then share
     // one frequency, so the plot spreads them across the width by sample index instead of collapsing
     // them onto a single pixel column.
@@ -48,18 +64,27 @@ export function RectChart({ chartIndex, onMarkers, layer = false }: { chartIndex
     }
     if (hi <= lo) hi = lo + 1;
     return { lo, hi, log: xKind === "freq" && sweepMode === "log" && lo > 0, zero: false };
-  }, [series, xKind, sweepMode, s.start, s.stop, s.cwFreq]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [series, xKind, sweepMode, s.start, s.stop, s.cwFreq, xmap]);
 
   const geom = (w: number, h: number) => {
     const pw = w - M.l - M.r, ph = h - M.t - M.b;
+    // On a gap-compressed segmented axis the frequency is mapped onto the gap-free display
+    // coordinate first; otherwise this is the identity.
+    const compressed = xKind === "freq" && xmap.isCompressed();
+    const dlo = compressed ? xmap.display(xr.lo) : xr.lo;
+    const dhi = compressed ? xmap.display(xr.hi) : xr.hi;
     // In zero span the draw loop derives x from the sample index; anything that asks for a real
     // frequency (markers, limit lines) lands in the middle of the plot.
-    const xToPx = (x: number) => xr.zero
-      ? M.l + pw / 2
-      : M.l + (xr.log ? Math.log(x / xr.lo) / Math.log(xr.hi / xr.lo) : (x - xr.lo) / (xr.hi - xr.lo)) * pw;
+    const xToPx = (x: number) => {
+      if (xr.zero) return M.l + pw / 2;
+      const v = compressed ? xmap.display(x) : x;
+      return M.l + (xr.log ? Math.log(v / dlo) / Math.log(dhi / dlo) : (v - dlo) / (dhi - dlo)) * pw;
+    };
     const pxToX = (px: number) => {
       if (xr.zero) return xr.lo;
       const t = Math.min(1, Math.max(0, (px - M.l) / pw));
+      if (compressed) return xmap.freq(dlo + t * (dhi - dlo));
       return xr.log ? xr.lo * Math.pow(xr.hi / xr.lo, t) : xr.lo + t * (xr.hi - xr.lo);
     };
     return { pw, ph, xToPx, pxToX };
@@ -84,6 +109,30 @@ export function RectChart({ chartIndex, onMarkers, layer = false }: { chartIndex
         ctx.beginPath(); ctx.moveTo(x, M.t); ctx.lineTo(x, M.t + ph); ctx.stroke();
       }
       ctx.fillText(`${xLabel(xr.lo)} · ${tr("CW (zero span)")}`, M.l + pw / 2, M.t + ph + 6);
+    } else if (xKind === "freq" && xmap.isCompressed()) {
+      // Gap-compressed custom plan: one tick at every band edge. A real unswept gap labels
+      // the two frequencies on its sides ("200M | 300M"); contiguous plans keep the normal
+      // ticker (their separators are drawn with the traces below).
+      const bands = xmap.bands();
+      let removed = 0, prevStop = 0;
+      const ticks: [number, string][] = [];
+      bands.forEach((seg, i) => {
+        if (i > 0) removed += Math.max(0, seg.start - prevStop);
+        let label = fmtHzShort(seg.start);
+        if (i > 0 && seg.start > prevStop + 1) label = `${fmtHzShort(prevStop)} | ${fmtHzShort(seg.start)}`;
+        ticks.push([seg.start - removed, label]);
+        if (i === bands.length - 1) ticks.push([seg.stop - removed, fmtHzShort(seg.stop)]);
+        prevStop = seg.stop;
+      });
+      const dlo = xmap.display(xr.lo), dhi = xmap.display(xr.hi);
+      const dxToPx = (dx: number) => M.l + (dhi > dlo ? (dx - dlo) / (dhi - dlo) : 0) * pw;
+      const narrow = pw < 460 && ticks.length > 4;
+      ticks.forEach(([dx, label], i) => {
+        const x = Math.round(dxToPx(dx)) + 0.5;
+        ctx.beginPath(); ctx.moveTo(x, M.t); ctx.lineTo(x, M.t + ph); ctx.stroke();
+        const hide = narrow && i > 0 && i + 1 < ticks.length;
+        if (!hide) ctx.fillText(label, x, M.t + ph + 6);
+      });
     } else {
       const xt: number[] = [];
       if (xr.log) { for (let e = Math.floor(Math.log10(xr.lo)); e <= Math.ceil(Math.log10(xr.hi)); e++) for (const m of [1, 2, 5]) { const v = m * 10 ** e; if (v >= xr.lo && v <= xr.hi) xt.push(v); } }
@@ -139,14 +188,29 @@ export function RectChart({ chartIndex, onMarkers, layer = false }: { chartIndex
       ctx.globalAlpha = se.primary ? 1 : 0.75;
       ctx.beginPath();
       let started = false;
+      let prevF: number | null = null;
       const step = Math.max(1, Math.floor(se.x.length / (pw * 2)));
       for (let i = 0; i < se.x.length; i += step) {
         const v = se.y[i];
-        if (Number.isNaN(v)) { started = false; continue; } // ±Infinity (e.g. SWR at |Γ| ≥ 1) is clipped at the edge
+        if (Number.isNaN(v)) { started = false; prevF = null; continue; } // ±Infinity (e.g. SWR at |Γ| ≥ 1) is clipped at the edge
+        // A custom segmented sweep has real gaps between bands: break the trace there instead
+        // of drawing a straight link across the compressed boundary.
+        if (xmap.isCompressed() && prevF != null && xmap.breaksBetween(prevF, se.x[i])) started = false;
+        prevF = se.x[i];
         const x = xr.zero ? M.l + (pw * i) / Math.max(1, se.x.length - 1) : xToPx(se.x[i]), y = Math.max(-1e4, Math.min(1e4, yToPx(se, v)));
         if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
       }
       ctx.stroke();
+    }
+    // segmented band separators (drawn for any multi-band plan, contiguous or gapped)
+    if (xKind === "freq" && xmap.isMultiBand() && !xr.zero && !tdr.enabled) {
+      const bands = xmap.bands();
+      ctx.strokeStyle = gridStrong; ctx.lineWidth = 1; ctx.setLineDash([6, 4]);
+      for (let i = 1; i < bands.length; i++) {
+        const bx = Math.round(xToPx(bands[i - 1].stop)) + 0.5;
+        ctx.beginPath(); ctx.moveTo(bx, M.t); ctx.lineTo(bx, M.t + ph); ctx.stroke();
+      }
+      ctx.setLineDash([]);
     }
     // limit lines (E5071C-style pass/fail mask)
     if (lim && limitHere) {
@@ -158,13 +222,25 @@ export function RectChart({ chartIndex, onMarkers, layer = false }: { chartIndex
         for (const pts of [limit.upper, limit.lower]) {
           if (!pts.length) continue;
           const sorted = [...pts].sort((a, b) => a.f - b.f);
-          ctx.beginPath();
-          sorted.forEach((p, i) => {
-            const x = xToPx(p.f);
-            const y = Math.max(-1e5, Math.min(1e5, yToPx(limSe, p.value)));
-            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-          });
-          ctx.stroke();
+          // Reference/limit samples in unswept gaps are dropped, and the line breaks at a real
+          // gap instead of jumping across the compressed axis.
+          let run: { x: number; y: number }[] = [];
+          let prevF: number | null = null;
+          const flush = () => {
+            if (run.length > 1) {
+              ctx.beginPath();
+              run.forEach((p, i) => { if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y); });
+              ctx.stroke();
+            }
+            run = [];
+          };
+          for (const p of sorted) {
+            if (xmap.inGap(p.f)) { flush(); prevF = null; continue; }
+            if (prevF != null && xmap.breaksBetween(prevF, p.f)) flush();
+            run.push({ x: xToPx(p.f), y: Math.max(-1e5, Math.min(1e5, yToPx(limSe, p.value))) });
+            prevF = p.f;
+          }
+          flush();
         }
         ctx.setLineDash([]);
       }
@@ -188,8 +264,19 @@ export function RectChart({ chartIndex, onMarkers, layer = false }: { chartIndex
     // markers (frequency domain only)
     if (!tdr.enabled) {
       markers.forEach((m, mi) => {
-        if (!m.enabled || m.f < xr.lo || m.f > xr.hi) return;
-        const x = xToPx(m.f);
+        if (!m.enabled || m.f < xr.lo - 1 || m.f > xr.hi + 1) return;
+        // Snap to the nearest measured sample: on a compressed segmented axis a marker
+        // frequency inside a gap has no x position of its own.
+        let x = xToPx(m.f);
+        if (xmap.isCompressed()) {
+          const se = series.find((q) => q.primary && q.x.length);
+          if (se) {
+            let lo = 0, hi = se.x.length - 1;
+            while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (se.x[mid] <= m.f) lo = mid; else hi = mid; }
+            const idx = Math.abs(se.x[lo] - m.f) <= Math.abs(se.x[hi] - m.f) ? lo : hi;
+            x = xToPx(se.x[idx]);
+          }
+        }
         for (const se of series) {
           if (!se.primary) continue;
           let lo = 0, hi = se.x.length - 1;
@@ -237,7 +324,7 @@ export function RectChart({ chartIndex, onMarkers, layer = false }: { chartIndex
       ctx.fillStyle = cssVar("--accent"); ctx.globalAlpha = 0.15;
       ctx.fillRect(Math.min(a, b), M.t, Math.abs(b - a), ph); ctx.globalAlpha = 1;
     }
-  }, [series, markers, activeMarker, deltaRef, hover, zoom, xr, activeTrace, tdr.enabled, lang, lim, limit, limitHere]);
+  }, [series, markers, activeMarker, deltaRef, hover, zoom, xr, activeTrace, tdr.enabled, lang, lim, limit, limitHere, xmap]);
 
   const xAt = (e: React.PointerEvent) => {
     const c = canvas.current!;
@@ -277,7 +364,7 @@ export function RectChart({ chartIndex, onMarkers, layer = false }: { chartIndex
       onPointerDown={(e) => {
         (e.target as HTMLElement).setPointerCapture(e.pointerId);
         const x = xAt(e);
-        if (e.shiftKey && xKind === "freq") { drag.current = "zoom"; setZoom([x, x]); }
+        if (e.shiftKey && xKind === "freq" && !xmap.isActive()) { drag.current = "zoom"; setZoom([x, x]); }
         else {
           drag.current = "marker";
           moveMarker(x);

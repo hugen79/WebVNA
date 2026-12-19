@@ -1,5 +1,6 @@
 // Device control and data flow: connect, sweep, calibrate, markers, memories, files.
-import { LiteVNA, planSegments, AbortError, sleep, type SweepPoint } from "./lib/litevna";
+import { LiteVNA, AbortError, sleep, type SweepPoint } from "./lib/litevna";
+import { planErrorText, planHasGaps, SweepPlanError, type SweepPlan, type SweepSegment } from "./lib/sweepPlan";
 import { NanoVNA, ifbwChoices } from "./lib/nanovna";
 import { LibreVNA, LIBREVNA_USB_FILTERS } from "./lib/librevna";
 import { flashLiteVna } from "./lib/flash";
@@ -16,7 +17,7 @@ import { FORMAT_BY_ID, traceValues } from "./lib/formats";
 import { nearestIndex, search, portExtensionMeasure } from "./lib/analysis";
 import { parseTouchstone, writeCsv, writeTouchstone } from "./lib/touchstone";
 import { si } from "./lib/units";
-import { get, log, set, TRACE_COLORS, collectSettings, applySettings, activateFamily, setChartLayout, type MemorySlot } from "./store";
+import { get, log, set, TRACE_COLORS, collectSettings, applySettings, activateFamily, setChartLayout, currentSweepPlan, maxPointsPerPass, normalPointLimit, segmentPlan, defaultSegment, type MemorySlot } from "./store";
 import { tr } from "./i18n";
 import { familyForModel, readProfiles, writeProfiles, readActiveProfile, writeActiveProfile } from "./profiles";
 
@@ -39,7 +40,8 @@ let connecting = false;
 let closing: Promise<void> | null = null;
 
 function clearConnectionState() {
-  set({ status: "disconnected", info: null, linkKind: "", serial: "", vbat: null, running: false, continuous: false, bootloader: false, flashing: false });
+  const flashing = get().firmwareOpen ? get().flashing : false;
+  set({ status: "disconnected", info: null, linkKind: "", serial: "", vbat: null, running: false, continuous: false, bootloader: false, flashing, dataPlan: [] });
 }
 
 function connectionLost(l: LinkBase) {
@@ -50,6 +52,9 @@ function connectionLost(l: LinkBase) {
   vna = null;
   abort?.abort();
   clearConnectionState();
+  if (get().firmwareOpen && !get().flashing && get().firmwareOk === null) {
+    set({ firmwareDeviceGone: true, firmwareMessage: tr("The device disconnected. Close this window and reconnect it.") });
+  }
   log(tr("The device was disconnected."), "error");
   void l.close().catch(() => undefined);
 }
@@ -174,17 +179,42 @@ async function attach(l: LinkBase, supplied?: LibreVNA, seq = connectSeq) {
     }
     // The nanoVNA's IF bandwidth lives on the device: adopt what it reports instead of overwriting it.
     if (driver instanceof NanoVNA && driver.ifbw > 0) set({ nanoIfbw: driver.ifbw });
-    set({ status: "connected", info, linkKind: l.kind, offerUsb: false, bootloader: info.maxPoints === 0 });
+    const boot = info.maxPoints === 0;
+    set({ status: "connected", info, linkKind: l.kind, offerUsb: false, bootloader: boot,
+      ...(boot ? { firmwareOpen: true, firmwareLibre: driver instanceof LibreVNA, firmwareMismatch: false, firmwareOk: null, firmwareDeviceGone: false, firmwareMessage: "" } : {}) });
     log(tr("Connected via {0}: {1}, hw rev {2}, firmware {3}.{4}", l.kind, info.model, info.hardware, info.fwMajor, info.fwMinor));
     if (driver instanceof LibreVNA && driver.protocolMismatchInfo) {
       const { device, host } = driver.protocolMismatchInfo;
       log(tr("LibreVNA protocol {0} is unsupported (expected {1}). Update the firmware.", device, host), "error");
-      set({ bootloader: true });
+      set({ bootloader: true, firmwareOpen: true, firmwareLibre: true, firmwareMismatch: true, firmwareOk: null, firmwareDeviceGone: false, firmwareMessage: "" });
       return;
     }
     if (info.maxPoints === 0) return; // bootloader/DFU mode: keep the link and show the firmware updater
+    // Clamp the active family's settings to this device: a saved profile may come from another
+    // model or from before a nanoVNA reported a different point limit.
     const s = get();
-    if (s.points > info.maxPoints) set({ points: info.maxPoints });
+    const start = Math.min(Math.max(s.start, info.minHz), info.maxHz);
+    const stop = Math.min(Math.max(s.stop, info.minHz), info.maxHz);
+    if (start !== s.start || stop !== s.stop) set({ start, stop: Math.max(start, stop) });
+    const normalLimit = normalPointLimit(get());
+    if (s.points > normalLimit) set({ points: normalLimit });
+    const passLimit = maxPointsPerPass(get());
+    let segments = s.segments;
+    let segmentsChanged = false;
+    for (const seg of segments) {
+      const start = Math.min(Math.max(seg.start, info.minHz), info.maxHz);
+      const stop = Math.min(Math.max(seg.stop, info.minHz), info.maxHz);
+      const points = Math.max(2, Math.min(seg.points, passLimit));
+      if (start !== seg.start || stop !== seg.stop || points !== seg.points) {
+        segments = segments.map((x) => x === seg ? { start, stop, points } : x);
+        segmentsChanged = true;
+      }
+    }
+    if (segmentsChanged) set({ segments });
+    if (get().segmentedSweep && get().deviceCal) {
+      set({ deviceCal: false });
+      log(tr("Device calibration disabled in segmented sweep mode"));
+    }
     await applyDeviceSettings(driver);
     if (link !== l || seq !== connectSeq) return;
     try {
@@ -195,6 +225,10 @@ async function attach(l: LinkBase, supplied?: LibreVNA, seq = connectSeq) {
       const status = await driver.readStatus().catch(() => null);
       if (status && link === l) set({ libreTemperature: status.temperature });
     } else if (link === l) await readVbat(true);
+    // "Run continuously after connecting": start the sweep as soon as the link and the
+    // family's settings are up (never for a bootloader or a protocol mismatch; those
+    // returned above).
+    if (link === l && get().startContinuous) void startContinuous();
   } catch (e) {
     if (link !== l) return;
     log(tr("Connection failed: {0}", errMsg(e)), "error");
@@ -380,6 +414,7 @@ export async function disconnect() {
   vna = null;
   abort?.abort();
   clearConnectionState();
+  set({ firmwareOpen: false, firmwareLibre: false, firmwareMismatch: false, firmwareOk: null, firmwareDeviceGone: false, firmwareMessage: "", flashing: false });
   if (!active) return;
   // Keep the closing promise around so a connect that starts meanwhile waits for the port to be free.
   const run = (async () => {
@@ -407,6 +442,7 @@ export function disconnectNow() {
   vna = null;
   abort?.abort();
   clearConnectionState();
+  set({ firmwareOpen: false, firmwareLibre: false, firmwareMismatch: false, firmwareOk: null, firmwareDeviceGone: false, firmwareMessage: "", flashing: false });
   if (!l || isSimulator()) return;
   if (device instanceof LiteVNA) {
     // 8×NOP + "20 26 02": give the device screen back (never sent through the sweep registers).
@@ -419,7 +455,7 @@ export function disconnectNow() {
 export async function flashFirmware(file: File) {
   const l = link;
   if (!l) { log(tr("Connect a device (or the simulator) first."), "error"); return; }
-  set({ flashing: true, flashProgress: 0 });
+  set({ flashing: true, flashProgress: 0, firmwareOk: null, firmwareDeviceGone: false, firmwareMessage: tr("Starting firmware update…") });
   try {
     const data = new Uint8Array(await file.arrayBuffer());
     if (!data.byteLength) throw new Error(tr("Empty firmware file."));
@@ -435,9 +471,16 @@ export async function flashFirmware(file: File) {
     } else {
       await flashLiteVna(l, data, (done, total) => set({ flashProgress: total ? done / total : 0 }));
     }
-    set({ flashProgress: 1 });
+    set({ flashProgress: 1, firmwareOk: true, firmwareDeviceGone: true,
+      firmwareMessage: tr("Firmware flashed successfully. Close this window and reconnect the device.") });
     log(tr("Firmware flashed. The device is restarting…"));
   } catch (e) {
+    // A failed upload can leave the device off the bus (or already rebooting): say so and ask
+    // the user to close the window; while the link is up the controls stay enabled for a retry.
+    const gone = !link || !vna;
+    const failed = tr("Flash failed: {0}", errMsg(e));
+    set({ firmwareOk: false, firmwareDeviceGone: gone,
+      firmwareMessage: gone ? `${failed}\n${tr("The device disconnected. Close this window and reconnect it.")}` : failed });
     log(tr("Flash failed: {0}", errMsg(e)), "error");
   } finally {
     set({ flashing: false });
@@ -479,6 +522,11 @@ export async function setSimFile(file: MockLink["file"]) {
 export async function applyDeviceSettings(driver: LiteVNA | NanoVNA | LibreVNA | null = vna) {
   if (!driver) return;
   const s = get();
+  if (s.segmentedSweep && s.deviceCal) {
+    set({ deviceCal: false });
+    log(tr("Device calibration disabled in segmented sweep mode"));
+  }
+  const deviceCal = get().deviceCal && !get().segmentedSweep;
   try {
     if (driver instanceof LibreVNA) {
       const libreIfbw = await driver.setIfbw(s.libreIfbw);
@@ -486,12 +534,12 @@ export async function applyDeviceSettings(driver: LiteVNA | NanoVNA | LibreVNA |
       if (vna === driver) set({ libreIfbw, librePower });
     } else if (driver instanceof NanoVNA) {
       await driver.setPower({ hf: s.power });
-      await driver.setDataMode(s.deviceCal ? DATA_MODE.DEVICE_CAL : DATA_MODE.USB);
+      await driver.setDataMode(deviceCal ? DATA_MODE.DEVICE_CAL : DATA_MODE.USB);
     } else {
       await driver.setAverage(s.ifAverage);
       await driver.setPower({ hf: s.powerHf, lf: s.powerLf });
       await driver.setChannels(s.channelsMode);
-      await driver.setDataMode(s.deviceCal ? DATA_MODE.DEVICE_CAL : DATA_MODE.USB);
+      await driver.setDataMode(deviceCal ? DATA_MODE.DEVICE_CAL : DATA_MODE.USB);
     }
   } catch (e) { log(tr("Device settings: {0}", errMsg(e)), "error"); }
 }
@@ -554,6 +602,10 @@ export async function setChannelsMode(mode: number) {
   if (vna && !(vna instanceof LibreVNA)) await vna.setChannels(mode).catch((e) => log(errMsg(e), "error"));
 }
 export async function setDeviceCal(on: boolean) {
+  if (on && get().segmentedSweep) {
+    log(tr("Device calibration cannot be used in segmented sweep mode. The device's calibration would be interpolated across the segments. Turn off segmented sweep first."), "error");
+    return;
+  }
   set({ deviceCal: on });
   pauseSweep();
   if (vna && !(vna instanceof LibreVNA)) await vna.setDataMode(on ? DATA_MODE.DEVICE_CAL : DATA_MODE.USB).catch((e) => log(errMsg(e), "error"));
@@ -611,14 +663,81 @@ export async function screenshot() {
 
 export function getStats() { return vna?.stats ?? null; }
 
+/** Switch custom segmented sweep mode on/off. Enabling adds the first band when the list is
+ * empty and turns device calibration off (its error terms belong to the normal sweep grid and
+ * would be interpolated across segments); turning it off keeps the bands. */
+export function setSegmentedSweep(on: boolean) {
+  const s = get();
+  if (s.segmentedSweep === on) return;
+  if (on) {
+    set({ segmentedSweep: true, ...(s.segments.length ? {} : { segments: [defaultSegment(s)] }) });
+    if (get().deviceCal) {
+      set({ deviceCal: false });
+      log(tr("Device calibration disabled in segmented sweep mode"));
+      void applyDeviceSettings();
+    }
+  } else {
+    set({ segmentedSweep: false });
+  }
+  restartIfRunning();
+}
+
+/** The refusal message for a calibration-related capture while the custom segmented plan
+ * has a gap (or is invalid); null when the capture may start. */
+function gapCaptureMessage(): string | null {
+  const s = get();
+  if (!s.segmentedSweep) return null;
+  try {
+    const plan = segmentPlan(s);
+    if (!planHasGaps(plan)) return null;
+  } catch (e) {
+    if (e instanceof SweepPlanError) return planErrorText(tr, e);
+    throw e;
+  }
+  return tr("Calibration cannot be captured across a gap between sweep segments. Close the gaps or use a normal sweep to calibrate.");
+}
+
 /* ------------------------------------------------------------------ sweeping */
 
 /** Minimum spacing between in-progress repaints; the same cadence RustVNA uses for its partial events. */
 const PARTIAL_PAINT_MS = 60;
 
-function segments() {
-  const s = get();
-  return planSegments(s.start, s.stop, s.points, s.sweepMode, s.cwFreq);
+/** Run every device pass of a sweep plan, joining shared boundaries and applying `take`. */
+async function runSweepPlan(device: LiteVNA | NanoVNA | LibreVNA, plan: SweepPlan, options: {
+  signal: AbortSignal;
+  onProgress?: (p: number) => void;
+  onPartial?: (points: SweepPoint[]) => void;
+}): Promise<SweepPoint[]> {
+  const total = plan.totalPoints;
+  const joined: SweepPoint[] = [];
+  for (const pass of plan.passes) {
+    const skip = pass.skipFirst && joined.length > 0;
+    const start = skip ? joined[joined.length - 1].f : pass.start;
+    const effective = Math.max(0, pass.points - (skip ? 1 : 0));
+    const doneBefore = joined.length;
+    const trimmed = (pts: SweepPoint[]) => {
+      const a = skip ? 1 : 0;
+      const b = pass.take > 0 ? Math.min(pts.length, a + pass.take) : pts.length;
+      return b > a ? pts.slice(a, b) : [];
+    };
+    // A contiguous pass starts where the previous one actually ended: the LiteVNA rounds
+    // start and step to whole Hz, so the last sample of a pass can sit a few Hz away from
+    // its nominal stop and the next pass must start from that sample.
+    const segment = { start, stop: pass.stop, points: pass.points };
+    const samples = await device.sweepSegments([segment], {
+      signal: options.signal,
+      onProgress: (p) => options.onProgress?.((doneBefore + p * effective) / Math.max(1, total)),
+      onPartial: (pts) => {
+        if (!options.onPartial) return;
+        const merged = joined.concat(trimmed(pts));
+        // The final trace arrives through the sweep result; do not paint it as a partial too.
+        if (merged.length > joined.length && merged.length < total) options.onPartial(merged);
+      },
+    });
+    joined.push(...trimmed(samples));
+  }
+  if (joined.length !== total) throw new Error(tr("Sweep incomplete: received {0} of {1} points.", joined.length, total));
+  return joined;
 }
 
 /** Overlay freshly received partial points onto the previous sweep so the curve grows in place. */
@@ -636,10 +755,13 @@ function mergePartial(prev: SweepPoint[], partial: SweepPoint[]): SweepPoint[] {
   return out;
 }
 
-async function acquire(showPartial = false): Promise<SweepPoint[]> {
+/** Acquire one (or `swAverage`) sweeps of the current plan. Returns the trace and the custom
+ * segmented bands that produced it (empty for a normal sweep). */
+async function acquire(showPartial = false): Promise<{ points: SweepPoint[]; dataPlan: SweepSegment[] }> {
   const device = vna;
   if (!device) throw new Error(tr("Not connected."));
-  const plan = segments();
+  const plan = currentSweepPlan(get());
+  const customSegments: SweepSegment[] = get().segmentedSweep ? plan.segments : [];
   const count = Math.max(1, get().swAverage);
   const operation = new AbortController();
   abort = operation;
@@ -649,12 +771,12 @@ async function acquire(showPartial = false): Promise<SweepPoint[]> {
   /** A snapshot that already covers the whole sweep, held back until the final result is set. */
   let completePartial: SweepPoint[] | null = null;
   const previous = get().raw;
-  const start = plan[0].start, stop = plan[plan.length - 1].stop;
-  const expectedPoints = plan.reduce((sum, segment) => sum + segment.points, 0);
+  const start = plan.start, stop = plan.stop;
+  const expectedPoints = plan.totalPoints;
   const previousGrid = previous.length === expectedPoints && previous[0].f === start && previous.at(-1)?.f === stop ? previous : [];
   const paint = (pts: SweepPoint[]) => {
     const reusable = previousGrid.length && pts.every((p, i) => p.f === previousGrid[i]?.f);
-    set({ raw: reusable ? mergePartial(previousGrid, pts) : pts });
+    set({ raw: reusable ? mergePartial(previousGrid, pts) : pts, dataPlan: customSegments });
     recompute();
   };
   const onPartial = (pts: SweepPoint[]) => {
@@ -668,13 +790,13 @@ async function acquire(showPartial = false): Promise<SweepPoint[]> {
   };
   try {
     for (let k = 0; k < count; k++) {
-      const samples = await device.sweepSegments(plan, {
+      const samples = await runSweepPlan(device, plan, {
         signal: operation.signal,
         onProgress: (p) => {
           if (vna === device && !operation.signal.aborted) set({ progress: (k + p) / count });
         },
         onPartial: showPartial && k === 0 ? onPartial : undefined,
-      }, 1024);
+      });
       if (vna !== device || operation.signal.aborted) throw new AbortError();
       if (!acc || acc.length !== samples.length || samples.some((p, i) => p.f !== acc![i].f)) {
         acc = samples.map((p) => ({ ...p }));
@@ -696,7 +818,7 @@ async function acquire(showPartial = false): Promise<SweepPoint[]> {
       if (p.s12) p.s12 = C.scale(p.s12, 1 / total);
       if (p.s22) p.s22 = C.scale(p.s22, 1 / total);
     }
-    return acc!;
+    return { points: acc!, dataPlan: customSegments };
   } catch (e) {
     // Abandoned before the final result was set: show the completed snapshot we held back.
     if (completePartial && vna === device && !get().frozen) paint(completePartial);
@@ -708,9 +830,9 @@ async function acquire(showPartial = false): Promise<SweepPoint[]> {
 
 async function sweepCycle() {
   const t0 = performance.now();
-  const raw = await acquire(true);
+  const { points: raw, dataPlan } = await acquire(true);
   if (get().frozen) return;
-  set((s) => ({ raw, sweepCount: s.sweepCount + 1, lastSweepMs: performance.now() - t0, progress: 1 }));
+  set((s) => ({ raw, dataPlan, sweepCount: s.sweepCount + 1, lastSweepMs: performance.now() - t0, progress: 1 }));
   // A processing failure (damaged calibration, malformed trace) is not a link failure: report it and
   // keep sweeping instead of dropping a healthy connection after three tries.
   try { recompute(); } catch (e) { log(tr("Processing failed: {0}", errMsg(e)), "error"); }
@@ -725,7 +847,10 @@ export async function sweepOnce() {
     if (device instanceof LiteVNA) await device.enterUsbMode();
     if (vna === device) await sweepCycle();
   } catch (e) {
-    if (vna === device && !(e instanceof AbortError)) log(tr("Sweep failed: {0}", errMsg(e)), "error");
+    if (vna === device && !(e instanceof AbortError)) {
+      if (e instanceof SweepPlanError) log(planErrorText(tr, e), "error");
+      else log(tr("Sweep failed: {0}", errMsg(e)), "error");
+    }
   } finally {
     if (vna === device) {
       if (device instanceof LibreVNA) await device.stop().catch(() => undefined);
@@ -747,6 +872,11 @@ export async function startContinuous() {
     catch (e) {
       if (vna !== device || !get().continuous) break;
       if (e instanceof AbortError) continue;
+      if (e instanceof SweepPlanError) {
+        log(planErrorText(tr, e), "error");
+        set({ continuous: false });
+        break;
+      }
       log(tr("Sweep failed: {0}", errMsg(e)), "error");
       if (++failures === 3) {
         if (link) connectionLost(link);
@@ -827,6 +957,8 @@ export const isTwoPortVNA = () => isLibreVNA();
 export async function measureStandard(std: Standard, port: 1 | 2 = 1) {
   const device = vna;
   if (!device) { log(tr("Connect a device (or the simulator) first."), "error"); return; }
+  const refusal = gapCaptureMessage();
+  if (refusal) { log(refusal, "error"); return; }
   if (get().running && !get().continuous) return;
   const wasRunning = get().continuous;
   const wasDeviceCal = get().deviceCal;
@@ -844,7 +976,7 @@ export async function measureStandard(std: Standard, port: 1 | 2 = 1) {
     if (device instanceof LiteVNA) await device.enterUsbMode().catch((e) => log(tr("Device settings: {0}", errMsg(e)), "error"));
     if (vna !== device) return;
     log(tr("Measuring {0}…", tr(std.toUpperCase())));
-    const d = await acquire();
+    const { points: d } = await acquire();
     const freqs = d.map((p) => p.f);
     const full = twoPort ? fourPoints(d) : null;
     set((s) => {
@@ -880,6 +1012,8 @@ export async function measureStandard(std: Standard, port: 1 | 2 = 1) {
 export async function measurePortExtension(standard: "open" | "short", port: 1 | 2 = 1) {
   const device = vna;
   if (!device) { log(tr("Connect a device (or the simulator) first."), "error"); return; }
+  const refusal = gapCaptureMessage();
+  if (refusal) { log(refusal, "error"); return; }
   if (get().running && !get().continuous) return;
   const wasRunning = get().continuous;
   stop();
@@ -894,7 +1028,7 @@ export async function measurePortExtension(standard: "open" | "short", port: 1 |
     if (device instanceof LiteVNA) await device.enterUsbMode().catch((e) => log(tr("Device settings: {0}", errMsg(e)), "error"));
     if (vna !== device) return;
     log(tr("Measuring {0} for port extension…", tr(standard.toUpperCase())));
-    const d = await acquire();
+    const { points: d } = await acquire();
     // Apply the active calibration (device or software) but not the current S11 port extension (which we are recomputing).
     const terms = get().calEnabled && !get().deviceCal ? get().terms : null;
     const clear = port === 1 ? { s11Delay: 0, s11DcLossDb: 0, s11LossDb: 0, s11LossFreq: 0 }
@@ -1051,7 +1185,7 @@ export function stimulusFromCal() {
   set({
     start: Math.max(minHz, c.freqs[0]),
     stop: Math.min(maxHz, c.freqs[c.freqs.length - 1]),
-    points: Math.max(2, Math.min(c.freqs.length, info?.maxPoints ?? c.freqs.length)),
+    points: Math.max(2, Math.min(c.freqs.length, normalPointLimit(get()))),
     sweepMode: "linear",
   });
   restartIfRunning();
@@ -1098,6 +1232,23 @@ export function clearCalibrationProfiles(family = currentFamily()) {
   writeProfiles(family, {});
   writeActiveProfile(family, null);
   if (currentFamily() === family) { set({ cal: null, terms: null }); recompute(); }
+}
+
+/** Clear the active calibration of the device family on screen and persist it (first click of
+ * "Reset all settings"); the saved slots are kept for the second click. */
+export function clearActiveCalibration() {
+  const family = currentFamily();
+  if (family) writeActiveProfile(family, null);
+  set({ cal: null, terms: null, calInterp: false });
+  recompute();
+}
+
+/** Erase this family's saved calibration slots (second click of "Reset all settings"). The
+ * active calibration was already cleared by resetSettings + clearActiveCalibration. */
+export function clearSavedCalibrations(family = currentFamily()) {
+  if (!family) return;
+  writeProfiles(family, {});
+  log(tr("Saved calibrations erased"));
 }
 
 /* ------------------------------------------------------------------ memories and references */
@@ -1185,6 +1336,14 @@ export async function importSettings(file: File) {
     if (!doc || typeof doc !== "object" || Array.isArray(doc)) throw new Error("Invalid settings file.");
     const s = doc.settings && typeof doc.settings === "object" ? doc.settings : undefined;
     if (s) applySettings(s);
+    if (get().segmentedSweep && get().deviceCal) {
+      set({ deviceCal: false });
+      log(tr("Device calibration disabled in segmented sweep mode"));
+    }
+    {
+      const limit = normalPointLimit(get());
+      if (get().points > limit) set({ points: limit });
+    }
     const fileFamily = familyForModel(doc.family ?? null);
     const targetFamily = fileFamily ?? currentFamily();
     const calibrations = doc.calibrations && typeof doc.calibrations === "object" ? doc.calibrations : {};
@@ -1208,6 +1367,7 @@ export async function importSettings(file: File) {
     if (s && "calEnabled" in s) { set({ calEnabled: !!s.calEnabled }); recompute(); }
     // applySettings writes traces/charts verbatim; re-derive the layout so the grid stays consistent.
     setChartLayout(get().chartLayout);
+    await applyDeviceSettings();
     restartIfRunning();
     log(tr("Settings imported from {0}.", file.name));
   } catch (e) {
@@ -1325,6 +1485,8 @@ export async function libreCalCalibrate(setName: string, onProgress: (fraction: 
   if (!device) throw new Error(tr("Connect the VNA first."));
   const p1 = portMap.port1, p2 = portMap.port2;
   if (p1 === p2 || ![1, 2, 3, 4].includes(p1) || ![1, 2, 3, 4].includes(p2)) throw new Error(tr("Choose two different LibreCAL ports."));
+  const refusal = gapCaptureMessage();
+  if (refusal) { log(refusal, "error"); throw new Error(refusal); }
   const wasRunning = get().continuous;
   const ensureSession = () => { if (vna !== device || libreCal !== lc) throw new Error(tr("The device was disconnected.")); };
   const sweepStandard = async () => {
@@ -1333,7 +1495,7 @@ export async function libreCalCalibrate(setName: string, onProgress: (fraction: 
     // stop() hands a LiteVNA back to its own screen; the host has to take it over again.
     else if (device instanceof LiteVNA) await device.enterUsbMode().catch((e) => log(tr("Device settings: {0}", errMsg(e)), "error"));
     ensureSession();
-    return acquire();
+    return (await acquire()).points;
   };
   // Everything from here on has to run inside the try: the LibreCAL ports must be reset even when
   // the VNA drops out half way, otherwise the module stays connected to a standard.

@@ -16,6 +16,7 @@ export class TwoPortDemoLink extends LinkBase {
   standard: { name: Dut; port: 1 | 2 } | null = null;
   private frames = new LibreVNAFrameReader();
   private timer: ReturnType<typeof setInterval> | undefined;
+  private sweepConfig: { start: number; end: number; points: number; standby: boolean } | null = null;
 
   private info(): Uint8Array {
     const bytes = new Uint8Array(57);
@@ -66,29 +67,49 @@ export class TwoPortDemoLink extends LinkBase {
       else if (frame.type === "SetIdle") {
         clearInterval(this.timer);
         this.timer = undefined;
+        this.sweepConfig = null;
         this.flush();
         this.push(encodeFrame("Ack"));
       } else if (frame.type === "SweepSettings") {
         clearInterval(this.timer);
+        this.timer = undefined;
         this.flush();
         const d = new DataView(frame.payload.buffer, frame.payload.byteOffset);
         const start = Number(d.getBigUint64(0, true));
         const end = Number(d.getBigUint64(8, true));
         const points = d.getUint16(16, true);
-        let index = 0;
+        // Bit 0 of the configuration byte is standby operation: configure and wait for InitiateSweep.
+        const standby = (frame.payload[24] & 1) !== 0;
+        this.sweepConfig = { start, end, points, standby };
         this.push(encodeFrame("Ack"));
-        this.timer = setInterval(() => {
-          if (this.pending > 48 * 1024) return;
-          const remaining = Math.min(24, points - index);
-          for (let i = 0; i < remaining; i++, index++) {
-            this.push(this.sample(Math.round(start + (end - start) * index / Math.max(1, points - 1)), index));
-          }
-          // The real firmware restarts the sweep on its own, so keep cycling until SetIdle/close.
-          if (index === points) index = 0;
-        }, 16);
+        if (!standby) this.streamSweep(true);
+      } else if (frame.type === "InitiateSweep") {
+        if (this.sweepConfig?.standby) {
+          this.push(encodeFrame("Ack"));
+          this.streamSweep(false);
+        } else this.push(encodeFrame("Nack"));
       } else this.push(encodeFrame("Nack"));
       frame = this.frames.next();
     }
+  }
+
+  /** Stream one sweep; `continuous` restarts it like the real free-running firmware does. */
+  private streamSweep(continuous: boolean) {
+    clearInterval(this.timer);
+    const cfg = this.sweepConfig;
+    if (!cfg) return;
+    let index = 0;
+    this.timer = setInterval(() => {
+      if (this.pending > 48 * 1024) return;
+      const remaining = Math.min(24, cfg.points - index);
+      for (let i = 0; i < remaining; i++, index++) {
+        this.push(this.sample(Math.round(cfg.start + (cfg.end - cfg.start) * index / Math.max(1, cfg.points - 1)), index));
+      }
+      if (index === cfg.points) {
+        if (continuous) index = 0;
+        else { clearInterval(this.timer); this.timer = undefined; }
+      }
+    }, 16);
   }
 
   async close() {

@@ -37,6 +37,14 @@ export function isDfuDevice(dev: USBDevice): boolean {
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+const DFU_STATE = { appIdle: 0, dfuIdle: 2, dnloadSync: 3, dnbusy: 4, dnloadIdle: 5, manifestSync: 6, manifest: 7, manifestWaitReset: 8, dfuError: 10 } as const;
+
+/** ST DFU status codes (bStatus in GETSTATUS). */
+function statusText(status: number): string {
+  const names = ["OK", "target not supported", "file wrong", "cannot write", "cannot erase", "erase check failed", "cannot program", "verify failed", "address out of range", "not done", "firmware corrupt", "vendor error", "unexpected USB reset", "unexpected power-on reset", "unknown error", "unexpected request"];
+  return names[status] ?? "unknown error";
+}
+
 /* ---------------------------------------------------------------- USB helpers */
 
 async function ctrlIn(dev: USBDevice, setup: USBControlTransferParameters, length: number): Promise<Uint8Array> {
@@ -78,33 +86,70 @@ async function dfuAbort(s: DfuSession) {
 
 /* ---------------------------------------------------------------- state machine */
 
-async function waitForState(s: DfuSession, targetStates: number[], maxAttempts = 300) {
+/** Poll GETSTATUS immediately instead of sleeping the reported bwPollTimeout (dfu-util's ":fast"
+ * mode): the STM32F072 reports timeouts that make a flash take minutes. A stalled status request is
+ * retried a few times, and a deadline still stops an endless loop on a wedged device. */
+async function waitForState(s: DfuSession, targetStates: number[]) {
+  const deadline = Date.now() + 10000;
   let failures = 0;
-  for (let i = 0; i < maxAttempts; i++) {
+  for (;;) {
+    if (Date.now() > deadline) throw new Error(`Timeout waiting for DFU state [${targetStates.join(",")}]`);
+    let st;
     try {
-      const st = await dfuGetStatus(s);
+      st = await dfuGetStatus(s);
       failures = 0;
-      if (targetStates.includes(st.bState) && st.bStatus === 0) return st;
-      if (st.bStatus !== 0) await dfuClearStatus(s);
-      await sleep(Math.max(st.bwPollTimeout, 10));
     } catch {
       // A rebooted or unplugged device never answers again: fail fast instead of polling for ~15 s.
-      if (++failures >= 10) throw new Error("The DFU device stopped responding (it probably rebooted).");
-      await sleep(50);
+      if (++failures >= 3) throw new Error("The DFU device stopped responding (it probably rebooted).");
+      await sleep(20);
+      continue;
     }
+    if (st.bStatus !== 0) {
+      if (st.bState === DFU_STATE.dfuError) { try { await dfuClearStatus(s); } catch { /* ignore */ } continue; }
+      throw new Error(`Bootloader: ${statusText(st.bStatus)}.`);
+    }
+    if (targetStates.includes(st.bState)) return st;
+    await sleep(1);
   }
-  throw new Error(`Timeout waiting for DFU state [${targetStates.join(",")}]`);
 }
-const waitForIdle = (s: DfuSession) => waitForState(s, [2, 5, 9]);
-const waitForUploadIdle = (s: DfuSession) => waitForState(s, [2, 9]);
+const waitForUploadIdle = (s: DfuSession) => waitForState(s, [DFU_STATE.dfuIdle, 9]);
 async function waitForBusy(s: DfuSession) {
-  let st = await waitForState(s, [4, 5, 9]);
-  if (st.bState === 4) st = await waitForState(s, [5, 9]);
+  let st = await waitForState(s, [DFU_STATE.dfuIdle, DFU_STATE.dnbusy, DFU_STATE.dnloadIdle, 9]);
+  if (st.bState === DFU_STATE.dnbusy) st = await waitForState(s, [DFU_STATE.dfuIdle, DFU_STATE.dnloadIdle, 9]);
   return st;
 }
+/** Wait until the bootloader is idle: clear an error and abort leftover states, but never ABORT an
+ * erase or write that is still in progress — on the STM32F072 that wedges the bootloader in
+ * dfuDNBUSY until a power cycle. Wait for it instead. */
 async function resetToIdle(s: DfuSession) {
-  await dfuAbort(s);
-  await waitForIdle(s);
+  const deadline = Date.now() + 10000;
+  let failures = 0, aborted = false;
+  for (;;) {
+    if (Date.now() > deadline) throw new Error("The bootloader does not return to idle (unplug and re-plug it if the update does not finish).");
+    let st;
+    try { st = await dfuGetStatus(s); failures = 0; }
+    catch (e) {
+      if (++failures >= 3) throw e;
+      await sleep(20);
+      continue;
+    }
+    if (st.bStatus !== 0) {
+      if (st.bState === DFU_STATE.dfuError) { try { await dfuClearStatus(s); } catch { /* ignore */ } continue; }
+      throw new Error(`Bootloader: ${statusText(st.bStatus)}.`);
+    }
+    if (st.bState === DFU_STATE.dfuIdle) {
+      if (aborted && st.bwPollTimeout > 0) await sleep(Math.min(st.bwPollTimeout, 1000));
+      return;
+    }
+    if (st.bState === DFU_STATE.dnbusy || st.bState === DFU_STATE.dnloadSync
+      || st.bState === DFU_STATE.manifest || st.bState === DFU_STATE.manifestSync || st.bState === DFU_STATE.manifestWaitReset) {
+      // An operation from before is still finishing: wait for it instead of aborting.
+      await sleep(2);
+      continue;
+    }
+    if (!aborted) { try { await dfuAbort(s); } catch { /* ignore */ } aborted = true; }
+    await sleep(2);
+  }
 }
 
 /* ---------------------------------------------------------------- DfuSe commands */
@@ -121,7 +166,6 @@ async function dfuseCommand(s: DfuSession, cmd: number, address: number) {
 }
 async function dfuseSetAddress(s: DfuSession, address: number) {
   await dfuseCommand(s, CMD_SET_ADDRESS, address);
-  await dfuAbort(s);
 }
 async function dfuseErasePage(s: DfuSession, address: number) {
   await dfuseCommand(s, CMD_ERASE_PAGE, address);
@@ -293,7 +337,6 @@ export async function flashDfu(
       }
     }
     for (const a of sectors) await dfuseErasePage(s, a);
-    await dfuAbort(s);
   };
 
   const programDevice = async (target: DfuTarget, done: number, total: number) => {
@@ -309,7 +352,6 @@ export async function flashDfu(
       }
       done += data.length;
     }
-    await dfuAbort(s);
   };
 
   const verifyDevice = async (target: DfuTarget, done: number, total: number) => {
@@ -330,7 +372,6 @@ export async function flashDfu(
       for (let i = 0; i < data.length; i++) if (data[i] !== read[i]) throw new Error(`Verify mismatch at 0x${(block.address + i).toString(16)}.`);
       done += data.length;
     }
-    await dfuAbort(s);
   };
 
   const reset = async () => {

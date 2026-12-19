@@ -40,11 +40,15 @@ A summary of the differences from upstream. Everything not listed here behaves a
 
 - **nanoVNA-H / H4 over the text protocol.** The firmware is detected on connect (`ch> ` prompt protocol vs the LiteVNA binary registers) and the right driver is used automatically.
 - **nanoVNA IF bandwidth.** The current bandwidth is read from the device on connect and the menu is built from the firmware's own divisor table, so the selected value matches the device instead of being forced to a default. Reading, setting and the "records" counter all use the text protocol.
-- **DFU firmware flashing** (`src/lib/dfu.ts`, `DfuUpdater.tsx`): STM32 DFU over WebUSB with progress, verification and a reboot handshake. Upstream deliberately left firmware update out; it lives behind its own dialog and the sweep driver still refuses the flash registers.
+- **DFU firmware flashing** (`src/lib/dfu.ts`, `DfuUpdater.tsx`): STM32 DFU over WebUSB with progress, verification and a reboot handshake, fast status polling (dfu-util's `:fast` behaviour) and an idle wait that never aborts a busy erase/write. Upstream deliberately left firmware update out; it lives behind its own dialog and the sweep driver still refuses the flash registers.
+- **Firmware dialog outcomes.** The LiteVNA/LibreVNA updater keeps its result visible after a flash or an unplug (success, failure, or close-and-reconnect), latches the device kind so a rebooting LibreVNA does not turn into the LiteVNA dialog, and has a compact Clear button beside the firmware picker.
 - **LibreCAL electronic calibration.** Automated SOL/THRU against a LibreCAL box, including the switching that the LiteVNA UART does not expose. It can be started while a continuous sweep is running; the previous sweep state is restored afterwards.
 - **LibreVNA over WebUSB.** A second instrument family: the framed bulk protocol (version 14) is driven directly, giving two-port sweeps (S11/S21/S12/S22), IF bandwidth and output power control, device temperature, and firmware updates from `.vnafw` images.
 - **Full 12-term two-port calibration.** OPEN/SHORT/LOAD on both ports plus THROUGH and optional isolation solve the complete error model, so all four S-parameters are corrected; LibreCAL e-cal runs the same model, and the app calibration only ever works on raw device data. The LiteVNA/nanoVNA path keeps the one-port SOL + enhanced response.
 - **Per-family settings and calibrations.** LiteVNA, nanoVNA and LibreVNA each keep their own sweep settings, traces, charts, markers and calibration slots.
+- **Segmented sweeps and automatic splicing.** Up to nine custom bands with their own start/stop/points are allowed, including real gaps; a normal sweep above the device's single-pass limit is split into contiguous passes and stitched automatically (a nanoVNA may ask for 2001 points on a 401-point-per-pass firmware). The nanoVNA's own `[p:NNN]` limit is parsed, including DipStick builds.
+- **Run continuously after connecting** is a per-family setting (LibreVNA on by default). The LibreVNA is configured in standby and triggered once per round instead of draining a free-running stream.
+- **Gap-aware calibrated views.** A segmented plan compresses the unswept gaps on the chart axis, breaks traces across gaps and snaps markers to measured samples; TDR, calibration capture and device calibration are refused or disabled across gaps (device calibration is refused in any segmented mode).
 - **WebUSB fixes for the desktop build**: the device picker callback signature differs from Web Serial's, and the USB classes have to be requested explicitly.
 
 ### Interface
@@ -66,12 +70,12 @@ A summary of the differences from upstream. Everything not listed here behaves a
 ### Packaging
 
 - **Windows desktop build** (`packaging/`): a single-file launcher and an Electron build (`WEBVNA_SMOKE=1` self-check, log in `%APPDATA%\webvna-desktop\startup.log`).
-- Version **1.2.0**, shown in the About dialog.
+- Version **1.3.0**, shown in the About dialog.
 
 ## Features
 
 - **Device:** Web Serial or WebUSB, auto-reconnect, IF averaging, IF bandwidth, output power, channel select, device calibration mode, battery voltage, clock, device screenshot, hex comms monitor, DFU firmware update.
-- **Sweeps:** start/stop/centre/span, up to 65,535 points (segmented), log and CW sweeps, sweep averaging, amateur and ISM band presets.
+- **Sweeps:** start/stop/centre/span, up to 65,535 points (segmented or auto-spliced), custom segmented bands, log and CW sweeps, sweep averaging, run continuously after connecting, amateur and ISM band presets.
 - **Calibration:** SOL, isolation, thru and enhanced response, cal-kit models, LibreCAL electronic calibration, save/recall/import/export, interpolation when the range changes, electrical delay and port extension.
 - **Display:** 4 traces in 27 formats (log mag, phase, group delay, SWR, R/X, \|Z\|, Q, L/C, G/B, …), rectangular, Smith and polar charts, the overlay kind, stored traces A–D with data/memory maths, `.sNp` overlays, light and dark themes, a mobile layout.
 - **Markers:** 8 markers, peak/valley search and tracking, delta markers, marker → start/stop/centre/span/e-delay.

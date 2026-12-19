@@ -1,5 +1,5 @@
 import { useMemo, useRef } from "react";
-import { useStore, set } from "../store";
+import { useStore, set, tdrEnabled } from "../store";
 import { rectSeries, limitOutcome } from "../display";
 import { FORMAT_BY_ID } from "../lib/formats";
 import { RectChart, RECT_MARGINS } from "./RectChart";
@@ -40,7 +40,7 @@ export function OverlayChart({ chartIndex, onMarkers }: { chartIndex: number; on
         maximized={s.maximizedChart === chartIndex}
         onMaximize={() => set({ maximizedChart: s.maximizedChart === chartIndex ? null : chartIndex })}
       />
-      {!s.tdr.enabled && <ScaleTools series={series} target={wrap} axisWidth={RECT_MARGINS.l} />}
+      {!tdrEnabled(s) && <ScaleTools series={series} target={wrap} axisWidth={RECT_MARGINS.l} />}
       <div className="chart-no">{`C${chartIndex + 1}`}</div>
       {lim && (
         <div className={"limit-badge " + (lim.outcome.pass ? "pass" : "fail")}>

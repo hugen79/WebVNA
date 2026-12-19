@@ -73,10 +73,10 @@ export function Select<T extends string | number>({ value, options, onChange, ar
   );
 }
 
-export function Check({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: ReactNode }) {
+export function Check({ checked, onChange, children, disabled, title }: { checked: boolean; onChange: (v: boolean) => void; children: ReactNode; disabled?: boolean; title?: string }) {
   return (
-    <label style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--fg)", fontSize: 13 }}>
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} /> {children}
+    <label style={{ display: "inline-flex", alignItems: "center", gap: 6, color: disabled ? "var(--muted)" : "var(--fg)", fontSize: 13 }} title={title}>
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} /> {children}
     </label>
   );
 }
